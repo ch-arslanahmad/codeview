@@ -1,0 +1,16 @@
+# History
+
+Durable decisions and context that are not quickly clear from commits.
+
+## Decisions
+
+- **Initial product boundary:** Codeview serves one owner-selected project root through bounded, read-only inspection tools. Project writes, shell, arbitrary commands, and mutation tools are excluded from the initial scope and may be considered later. This limits the impact of connecting external agents.
+- **Private state placement:** Configuration, credentials, database, process state, and logs live in the operating system's application configuration directory under `codeview`, outside the served root. This prevents inspection tools from exposing application secrets.
+- **Remote access and identity:** MCP HTTP access is authenticated using OAuth authorization code with PKCE for pre-registered clients; remote connectivity is owner-configured through Tailscale HTTPS/Funnel. Our authentication flow would copy [pods](http://github.com/ch-arslanahmad/pods).
+-
+- **Fail-safe path filtering:** Git ignore evaluation is part of the exposure boundary. If it cannot be evaluated, Codeview must report/fail safely rather than enumerate potentially excluded content.
+- **Implementation stack:** TypeScript and Node.js 20+ are the required baseline. SQLite is required for client/token metadata and call logs; `node:sqlite` or `better-sqlite3` remains an implementation choice until scaffold evaluation.
+
+## Architecture decision records
+
+Create an ADR only when a material engineering choice has real alternatives with meaningful tradeoffs or long-term consequences. Include context, options, rationale, consequences, and status. Requirements, mandated workflow steps, and obvious implementation details do not need ADRs.
