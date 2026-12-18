@@ -1,12 +1,12 @@
 # Codeview
 
-Codeview is an MCP server that lets AI clients get access to the filesystem directory.
+A local MCP server that gives authenticated AI clients bounded, read-only access to a selected project directory.
 
 ## The problem
 
 Cloud AI clients running outside a developer's machine cannot see a local repository. Sharing files, its structure and flow of code and documents manually is slow and gives the agent an incomplete view; Basically then we may use a local agent like Claude Code, Codex and such, however it allows convenience to use any Cloud AI with MCP to do the same.
 
-Codeview provides a controlled way for a connected client to ask for the project context it needs via filesystem folder.
+Codeview provides a controlled way for a connected client to ask for the project context it needs via filesystem folder, but we do not want arbitary code in our system and writing to files without a controlled way, hence why the controlled view is only limited to read-only and 1 project folder..
 
 ## The goal
 
