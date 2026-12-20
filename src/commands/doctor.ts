@@ -51,7 +51,7 @@ function checkProjectConfig(): { configured: boolean; projectRoot: string | null
         check: {
           name: "project",
           ok: false,
-          detail: `No project folder configured. Run \`codeview init\` (or \`codeview init <folder-path>\`).`,
+          detail: "No project folder configured.",
         },
       };
     }

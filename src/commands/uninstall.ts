@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { uninstallCompletion } from "./completion.js";
 import { getConfigPath } from "../config.js";
 
 function getBinDir(): string {
@@ -29,7 +30,12 @@ export function runUninstall(): { ok: boolean; detail: string } {
     details.push(`Failed to remove symlink at ${target}: ${(err as Error).message}`);
   }
 
-  // 2) Remove the local config file
+  // 2) Remove shell completion files
+  const comp = uninstallCompletion();
+  details.push(comp.detail);
+  if (!comp.ok) ok = false;
+
+  // 3) Remove the local config file
   const configPath = getConfigPath();
   try {
     if (fs.existsSync(configPath)) {

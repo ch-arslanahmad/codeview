@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CancelledError, PromptSession } from "../prompts.js";
+import { installCompletion, type CompletionInstallResult } from "./completion.js";
 import {
   DEFAULT_PORT,
   getConfigDir,
@@ -25,6 +26,7 @@ export type InitData = {
     path: string | null;
     detail: string;
   };
+  completion: CompletionInstallResult;
   checks: Array<{ name: string; ok: boolean; detail: string }>;
   message: string;
   error?: string;
@@ -163,6 +165,16 @@ export async function runInit(options: InitOptions = {}): Promise<InitData> {
       : `${binDir} is not on PATH. Add it to your shell profile: export PATH="${binDir}:$PATH"`,
   });
 
+  // 2b) Shell completion (best-effort)
+  const completionResult = options.noInstall
+    ? { attempted: false, ok: true, shell: null, path: null, detail: "Skipped (--no-install)." }
+    : installCompletion();
+  checks.push({
+    name: "complete",
+    ok: completionResult.ok,
+    detail: completionResult.detail,
+  });
+
   // 3) Load existing config (if any)
   let existing: ReturnType<typeof loadConfig> = null;
   let configReadError: string | null = null;
@@ -182,6 +194,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitData> {
       configDir,
       port,
       install: installResult,
+      completion: completionResult,
       checks,
       message: "Existing config could not be read.",
       error: configReadError,
@@ -193,10 +206,9 @@ export async function runInit(options: InitOptions = {}): Promise<InitData> {
   // 4) Resolve the target project root.
   //    Explicit path (including '.') is always honored without prompting.
   //    Bare `codeview init` in an interactive terminal asks which folder to serve
-  //    (with tab completion) and, if a config exists, asks whether to change it.
+  //    (with tab completion), then saves it.
   const cwd = process.cwd();
   let projectRoot: string;
-  let keptExisting = false;
   const ask = options.interactive === true && options.projectArg === undefined;
   let session: PromptSession | null = null;
   try {
@@ -205,21 +217,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitData> {
     } else if (ask) {
       session = new PromptSession();
       const folder = await session.askFolder(cwd);
-      const target = resolveProjectRoot(folder);
-      if (existing && target !== existing.projectRoot) {
-        const change = await session.askConfirm(
-          `Change the configured project folder from "${existing.projectRoot}" to "${target}"?`,
-          false,
-        );
-        if (change) {
-          projectRoot = target;
-        } else {
-          projectRoot = existing.projectRoot;
-          keptExisting = true;
-        }
-      } else {
-        projectRoot = target;
-      }
+      projectRoot = resolveProjectRoot(folder);
     } else {
       projectRoot = resolveProjectRoot(".");
     }
@@ -235,6 +233,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitData> {
         configDir,
         port,
         install: installResult,
+        completion: completionResult,
         checks,
         message: "Cancelled.",
         error: "Cancelled",
@@ -258,30 +257,14 @@ export async function runInit(options: InitOptions = {}): Promise<InitData> {
       configDir,
       port,
       install: installResult,
+      completion: completionResult,
       checks,
       message: "Project folder was not configured.",
       error: projectCheck.detail,
     };
   }
 
-  // 5) Keep the existing config as-is when the user declined to change it.
-  if (keptExisting) {
-    checks.push({ name: "config", ok: true, detail: `Kept existing config at ${configPath}` });
-    return {
-      ok: installResult.ok,
-      configured: true,
-      projectRoot,
-      previousProjectRoot,
-      configPath,
-      configDir,
-      port: existing?.port ?? port,
-      install: installResult,
-      checks,
-      message: `Kept existing project folder: ${projectRoot}`,
-    };
-  }
-
-  // 6) Save config
+  // 5) Save config
   const nextPort = existing?.port ?? port;
   try {
     saveConfig({ projectRoot, port: nextPort });
@@ -297,6 +280,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitData> {
       configDir,
       port: nextPort,
       install: installResult,
+      completion: completionResult,
       checks,
       message: "Failed to save configuration.",
       error: detail,
@@ -321,6 +305,7 @@ export async function runInit(options: InitOptions = {}): Promise<InitData> {
     configDir,
     port: nextPort,
     install: installResult,
+    completion: completionResult,
     checks,
     message,
   };

@@ -21,10 +21,11 @@ test("doctor prints structured human-readable output by default", () => {
   const res = runCli(["doctor"], { CODEVIEW_CONFIG_DIR: configDir });
   assert.equal(res.status, 1);
   assert.match(res.stdout, /codeview doctor/);
-  assert.match(res.stdout, /Status\s+NEEDS ATTENTION/);
+  assert.match(res.stdout, /Status\s+Setup needed/);
   assert.match(res.stdout, /No project folder configured/);
   assert.match(res.stdout, /✔ node/);
   assert.match(res.stdout, /✖ project/);
+  assert.match(res.stdout, /TIP · Setup/);
   assert.doesNotMatch(res.stdout.trimStart(), /^\{/);
 });
 
