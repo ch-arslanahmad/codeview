@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Cross-platform launcher for the Codeview CLI.
+
+Runs the built CLI (dist/cli.js) with the current arguments. It exists so you
+can invoke `./codeview ...` directly from the repository, before (or instead of)
+installing the `codeview` command on your PATH.
+
+Works on Linux, macOS, and Windows (with & without WSL), where Python and
+Node.js are on the PATH.
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+CLI = ROOT / "dist" / "cli.js"
+
+
+def main() -> int:
+    if not CLI.exists():
+        print("Error: Codeview CLI is not built yet.", file=sys.stderr)
+        print("Run `npm install` and `npm run build` in the repo first.", file=sys.stderr)
+        return 1
+    result = subprocess.run(["node", str(CLI), *sys.argv[1:]])
+    return result.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

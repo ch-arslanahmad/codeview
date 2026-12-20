@@ -11,6 +11,8 @@ Durable decisions and context that are not quickly clear from commits.
 - **Fail-safe path filtering:** Git ignore evaluation is part of the exposure boundary. If it cannot be evaluated, Codeview must report/fail safely rather than enumerate potentially excluded content.
 - **Implementation stack:** TypeScript and Node.js 20+ are the required baseline. SQLite is required for client/token metadata and call logs; `node:sqlite` or `better-sqlite3` remains an implementation choice until scaffold evaluation.
 
+- **Cross-platform launcher:** The local `./codeview` executable is a small Python script (not bash) that invokes `node dist/cli.js`. The CLI itself remains Node.js/TypeScript. This keeps `./codeview` runnable on Linux, macOS, and Windows (with & without WSL) without assuming bash. An npm bin shim (`npm link`) is the alternative; deferred to keep the flow simple and local-first. Revisit if the project ships to npm or Windows native support becomes a requirement.
+
 ## Architecture decision records
 
 Create an ADR only when a material engineering choice has real alternatives with meaningful tradeoffs or long-term consequences. Include context, options, rationale, consequences, and status. Requirements, mandated workflow steps, and obvious implementation details do not need ADRs.

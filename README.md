@@ -2,6 +2,8 @@
 
 A local MCP server that gives authenticated AI clients bounded, read-only access to a selected project directory.
 
+> **Platform support:** Codeview is intended to be cross-compatible — it should work on Linux, macOS, and Windows (with & without WSL). WSL is recommended on Windows; Linux is the native/primary target. The CLI stays Node.js/TypeScript and the local launcher is Python, so no bash-only assumptions are made.
+
 ## The problem
 
 Cloud AI clients running outside a developer's machine cannot see a local repository. Sharing files, its structure and flow of code and documents manually is slow and gives the agent an incomplete view; Basically then we may use a local agent like Claude Code, Codex and such, however it allows convenience to use any Cloud AI with MCP to do the same.
@@ -250,11 +252,19 @@ Configuration is stored in `config.json` (in your OS app-config `codeview/` dire
 ```bash
 npm install
 npm run build
-
-# won't run if not setup
-codeview init # initialize the repo
-codeview init <project> # select the project root
 ```
+
+Then run `init`. The repo includes a cross-platform Python launcher (`./codeview`) that runs the built CLI on Linux, macOS, and Windows — no bash required. After the first `init`, the `codeview` command is on your PATH and works from anywhere.
+
+```bash
+./codeview init
+# or, from anywhere:
+./codeview init /path/to/your/project
+```
+
+(Equivalently: `node dist/cli.js init`, or `npx tsx src/cli.ts init`.)
+
+`codeview init` defaults to the current directory. It saves config to your OS app-config `codeview/config.json` (local, outside the project). If the config file is missing or you run `init` again, it reconfigures using the path you give (or `.`). No separate install/setup command is needed.
 
 For this, we need to have the server running and the client registered. The server will provide a URL for the client to connect to, and the client will need to authenticate using the provided credentials.
 
@@ -292,6 +302,8 @@ codeview client register # register a new client (interactive input)
 codeview client connect <client_id_or_name> # provides all the info to connect the registered client
 
 codeview revoke <client_id_or_name> # revoke a registered client
+
+codeview uninstall # remove CLI symlink and configuration files
 ```
 
 All the CLI response is in JSON.
