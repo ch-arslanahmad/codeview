@@ -57,7 +57,12 @@ AI client -> HTTPS URL -> tunnel provider -> Codeview running locally -> selecte
 
 ### CLI Commands
 
-Codeview provides 9 CLI commands: `setup`, `doctor`, `start`, `stop`, `status`, `connect-info`, `clients`, `revoke`, and `log`.
+Canonical command surface (README is the current authoritative contract; unbuilt commands are marked planned):
+
+- Implemented now: `init`, `doctor`, `status` (alias of `doctor`), `tip`, `completion`, `uninstall`
+- Planned (target): `start`, `stop`, `client list`, `client register`, `client connect <client_id_or_name>`, `revoke <client_id_or_name>`, `log --limit <count>`
+
+`doctor` reports local setup/health checks. `status` currently aliases `doctor`; when server lifecycle is implemented, server/runtime status will be added as a planned follow-up without breaking the current alias contract unless explicitly decided.
 
 ### MCP Tools, Defaults, and Limits
 
@@ -238,8 +243,8 @@ server.ts
 
 ## UX, CLI & MCP Behavior
 
-- **Stable JSON Envelope:** Every CLI command (including errors) emits `{schema, command, status, data}` with a schema version and HTTP status code in `status` (`data` holds the result on success or the error message/details on failure), with consistent process exit codes.
-- **Foreground & Detached Lifecycle:** Reliable foreground and detached (`--detach`) server lifecycle controls with PID/state handling, readiness checks, stale process detection, and clean stop behavior.
+- **Stable JSON Envelope:** Every CLI command supports `--json` and emits `{schema, command, status, data}` with a schema version and HTTP status code in `status` (`data` holds the result on success or the error message/details on failure), with consistent process exit codes. Human-readable output is the default; `--json` is the machine-readable mode.
+- **Foreground & Detached Lifecycle (planned):** Reliable foreground and detached (`--detach`) server lifecycle controls with PID/state handling, readiness checks, stale process detection, and clean stop behavior.
 - **Bounded Responses & Truncation Metadata:** Only CLI output is strictly required to be JSON. For MCP tools:
   - **Plain text:** `tree` (`tree`-style layout), `list_dir` (`ls`-style listing), `heading` (extracted headings/declarations), and `git_diff` (unified diff).
   - **JSON (with `{results, truncated, total, returned}`):** `find_files`, `read_file` (path + `content`), `read_range` (path + numbered `{number, text}` lines), `search_text`, `search_symbol`, `git_status`, and `git_log`.
@@ -264,49 +269,42 @@ Then run `init`. The repo includes a cross-platform Python launcher (`./codeview
 
 (Equivalently: `node dist/cli.js init`, or `npx tsx src/cli.ts init`.)
 
-`codeview init` defaults to the current directory. It saves config to your OS app-config `codeview/config.json` (local, outside the project). If the config file is missing or you run `init` again, it reconfigures using the path you give (or `.`). No separate install/setup command is needed.
+`codeview init` selects a project root (default: current directory, or the folder you pick in the interactive prompt), creates/uses private local config in the OS app-config `codeview/` directory, and saves `projectRoot` + `port` (`17860` default). It also installs the CLI on PATH and installs shell completion (best-effort). It does **not** auto-run `doctor`; run `codeview doctor` (or `codeview status`) separately.
 
-For this, we need to have the server running and the client registered. The server will provide a URL for the client to connect to, and the client will need to authenticate using the provided credentials.
+If the config file is missing or you run `init` again, it reconfigures using the path you give (or the folder you pick). No separate install/setup command is needed.
+
+For server/client operation (planned), the server will run locally and registered clients will connect over authenticated HTTPS.
 
 ```bash
-codeview start # start the server & tunnel (port 17860 by default otherwise whichever is free)
+# Planned (not implemented yet)
 codeview start --detach
-codeview start -d
 codeview start --port <port>
-codeview start -b --port <port>
+codeview stop
+codeview status            # planned: server/runtime status (currently aliases doctor)
+codeview client list
+codeview client register
+codeview client connect <client_id_or_name>
+codeview revoke <client_id_or_name>
+codeview log --limit <count>
 ```
 
-You can see its status and stop it via:
+Health/setup checks (implemented now):
 
 ```bash
-codeview status # check the server status
-codeview stop # stop the server (if running)
+codeview doctor            # setup/health checks
+codeview status            # alias of doctor (current)
+codeview doctor --json     # machine-readable envelope
 ```
 
-You may want to see health & status,
+Sensitive values (planned auth flows): never pass passwords/secrets as command-line arguments. Accept owner password via `CODEVIEW_OWNER_PASSWORD` or stdin only; never log secrets.
+
+CLI output is human-readable by default. Use `--json` for the stable machine-readable envelope (`{schema, command, status, data}`).
+
+To remove local CLI/config artifacts:
 
 ```bash
-codeview doctor # check the server health & status
+codeview uninstall
 ```
-
-### Clients
-
-You would use the following commands relevant to clients,
-
-```bash
-codeview client list # list all registered clients
-
-codeview client register # register a new client (interactive input)
-# you may also register a client via CLI flags only
-
-codeview client connect <client_id_or_name> # provides all the info to connect the registered client
-
-codeview revoke <client_id_or_name> # revoke a registered client
-
-codeview uninstall # remove CLI symlink and configuration files
-```
-
-All the CLI response is in JSON.
 
 ## Architecture & Dependency Intent
 
