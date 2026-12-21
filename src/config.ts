@@ -45,12 +45,7 @@ export function parseConfig(raw: unknown): CodeviewConfig {
     throw new Error("Config field 'projectRoot' must be a non-empty string.");
   }
   const portRaw = raw.port ?? DEFAULT_PORT;
-  if (
-    typeof portRaw !== "number" ||
-    !Number.isInteger(portRaw) ||
-    portRaw < 1 ||
-    portRaw > 65535
-  ) {
+  if (typeof portRaw !== "number" || !Number.isInteger(portRaw) || portRaw < 1 || portRaw > 65535) {
     throw new Error("Config field 'port' must be an integer between 1 and 65535.");
   }
   return { projectRoot: path.resolve(projectRoot), port: portRaw };

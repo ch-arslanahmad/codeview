@@ -40,7 +40,11 @@ function checkNode(): DoctorCheck {
   return { name: "node", ok: true, detail: `Node.js ${process.version} (>= 20 required)` };
 }
 
-function checkProjectConfig(): { configured: boolean; projectRoot: string | null; check: DoctorCheck } {
+function checkProjectConfig(): {
+  configured: boolean;
+  projectRoot: string | null;
+  check: DoctorCheck;
+} {
   const configPath = getConfigPath();
   try {
     const config = loadConfig();

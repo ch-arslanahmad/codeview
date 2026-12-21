@@ -8,7 +8,8 @@ import type { Envelope } from "../src/envelope.js";
 import type { DoctorData } from "../src/commands/doctor.js";
 
 function runCli(args: string[], env: Record<string, string> = {}) {
-  const configDir = env.CODEVIEW_CONFIG_DIR ?? fs.mkdtempSync(path.join(os.tmpdir(), "codeview-test-"));
+  const configDir =
+    env.CODEVIEW_CONFIG_DIR ?? fs.mkdtempSync(path.join(os.tmpdir(), "codeview-test-"));
   return spawnSync(process.execPath, ["--import", "tsx", "src/cli.ts", ...args], {
     cwd: process.cwd(),
     encoding: "utf8",

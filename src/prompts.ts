@@ -16,9 +16,7 @@ export function folderCompleter(line: string): [string[], string] {
   } catch {
     candidates = [];
   }
-  const hits = candidates.filter((c) =>
-    c.toLowerCase().startsWith(partial.toLowerCase()),
-  );
+  const hits = candidates.filter((c) => c.toLowerCase().startsWith(partial.toLowerCase()));
   return [hits, partial];
 }
 
