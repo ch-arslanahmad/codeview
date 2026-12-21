@@ -60,6 +60,7 @@ export type ServerCommandResult = {
   pid?: number;
   localUrl?: string;
   tunnelUrl?: string;
+  credentialsPath?: string;
 };
 
 export type ServerRuntimeStatus = {
@@ -120,6 +121,7 @@ export async function startDetachedServer(
       pid: existing.pid,
       localUrl: existing.localUrl,
       tunnelUrl: existing.tunnelUrl,
+      credentialsPath: path.join(getConfigDir(), "oauth-credentials.json"),
     };
   }
   clearServerState();
@@ -147,6 +149,7 @@ export async function startDetachedServer(
           pid: state.pid,
           localUrl: state.localUrl,
           tunnelUrl: state.tunnelUrl,
+          credentialsPath: path.join(getConfigDir(), "oauth-credentials.json"),
         };
       }
       if (child.pid && !processIsRunning(child.pid)) break;

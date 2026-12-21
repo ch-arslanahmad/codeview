@@ -8,6 +8,7 @@ export type ServeData = {
   host: string;
   port: number;
   tunnelUrl?: string;
+  credentialsPath?: string;
   projectRoot?: string;
   message: string;
   error?: string;
@@ -33,6 +34,7 @@ export async function runServe(
         `Tailscale Funnel started, but its HTTPS URL was not reported.\n${output.trim()}`,
       );
     }
+    server.setPublicUrl(tunnelUrl);
     const mcpTunnelUrl = `${tunnelUrl}/mcp`;
     writeServerState({ pid: process.pid, localUrl: server.url, tunnelUrl: mcpTunnelUrl });
     return {
@@ -41,6 +43,7 @@ export async function runServe(
       host,
       port: Number(actualPort),
       tunnelUrl: mcpTunnelUrl,
+      credentialsPath: server.credentialsPath,
       message: `Codeview MCP server listening at ${server.url}`,
       close: async () => {
         try {
