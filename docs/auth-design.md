@@ -21,6 +21,10 @@ TypeScript/Node server; it does not port the Python implementation.
 - Use a fixed set of pre-registered confidential clients for supported hosted
   AI connectors. Redirect URIs are allowlisted and matched exactly; do not use
   wildcard prefix matching.
+- Client IDs are `claude`, `chatgpt`, and `gemini`. The ChatGPT redirect is
+  `https://chatgpt.com/connector_platform_oauth_redirect`; the Gemini redirect
+  is copied from the Pods design at the user's direction and remains subject
+  to provider-registration verification.
 - Generate client secrets and the initial owner password during local setup.
 - Put plaintext bootstrap credentials in a private file under Codeview's
   application config directory, with owner-only permissions. Never print them
@@ -41,6 +45,9 @@ TypeScript/Node server; it does not port the Python implementation.
 - Implement authorization, token exchange, refresh, and RFC 7009 revocation
   endpoints. Refresh tokens are non-rotating, use a 30-day sliding expiry, and
   are revoked per client. Invalid refresh grants are terminal.
+- Match the Pods OAuth client lifecycle with status, per-client revocation, and
+  secret rotation commands. Codeview writes rotated secrets to the private
+  credentials file rather than printing them.
 
 ## Tokens and access checks
 
@@ -52,6 +59,10 @@ TypeScript/Node server; it does not port the Python implementation.
 - Missing or invalid credentials receive a 401 bearer challenge with resource
   metadata and scope hints. A valid token lacking required scope receives 403
   with `insufficient_scope`.
+- Each MCP tool advertises its OAuth security scheme. ChatGPT `tools/call`
+  authentication failures receive an MCP tool error with
+  `_meta["mcp/www_authenticate"]`; other MCP clients receive the standard HTTP
+  bearer challenge.
 - Apply bounded rate limits to authorization/password and token endpoints.
 
 ## Persistence and slice boundary
@@ -60,9 +71,9 @@ TypeScript/Node server; it does not port the Python implementation.
   selected project. Use `better-sqlite3` with a small, versioned migration.
 - Persist owner credentials, pre-registered clients, authorization codes, and
   tokens. Keep access/refresh records across ordinary process restarts.
-- This slice does not add call logs, dynamic client registration, general
-  client-management commands, or platform setup walkthroughs. Document those
-  as follow-up work until implemented.
+- This slice does not add call logs, dynamic client registration, or full
+  platform setup walkthroughs. Client lifecycle is limited to status,
+  per-client revocation, and secret rotation.
 
 ## Security adaptations
 

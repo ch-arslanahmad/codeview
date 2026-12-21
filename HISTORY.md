@@ -9,7 +9,9 @@ Durable decisions and context that are not quickly clear from commits.
 - **Remote access and identity:** MCP HTTP access is authenticated using OAuth authorization code with PKCE for pre-registered clients; remote connectivity is owner-configured through Tailscale HTTPS/Funnel. Our authentication flow would copy [pods](http://github.com/ch-arslanahmad/pods).
 -
 - **Fail-safe path filtering:** Git ignore evaluation is part of the exposure boundary. If it cannot be evaluated, Codeview must report/fail safely rather than enumerate potentially excluded content.
-- **Implementation stack:** TypeScript and Node.js 20+ are the required baseline. SQLite is required for client/token metadata and call logs; `node:sqlite` or `better-sqlite3` remains an implementation choice until scaffold evaluation.
+- **Implementation stack:** TypeScript and Node.js 20+ are the required baseline. SQLite is used for auth/client/token/call-log metadata through `better-sqlite3`.
+- **Embedded OAuth design:** Port the single-owner OAuth design used by Pods: static pre-registered clients, authorization code + PKCE S256, owner consent, opaque hashed tokens in SQLite, non-rotating refresh tokens, and client-scoped revocation. Codeview-specific security constraints take precedence: exact redirect matching and private-file credential bootstrap rather than printing credentials to CLI output.
+- **OAuth lifecycle commands:** Match Pods' status, per-client revoke, and secret-rotation lifecycle. Secret rotation updates the private bootstrap credentials file and revokes that client's existing grants rather than printing the new secret.
 
 - **Cross-platform launcher:** The local `./codeview` executable is a small Python script (not bash) that invokes `node dist/cli.js`. The CLI itself remains Node.js/TypeScript. This keeps `./codeview` runnable on Linux, macOS, and Windows (with & without WSL) without assuming bash. An npm bin shim (`npm link`) is the alternative; deferred to keep the flow simple and local-first. Revisit if the project ships to npm or Windows native support becomes a requirement.
 

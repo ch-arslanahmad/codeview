@@ -1,6 +1,8 @@
 # Connect clients
 
-This project does not yet implement OAuth/PKCE or client registration. The current MCP server slice exposes an unauthenticated `/mcp` endpoint.
+Codeview now has an embedded OAuth authorization server and protects `/mcp`
+with bearer tokens. Static, pre-registered connector clients use OAuth
+authorization code with PKCE. Dynamic client registration is not supported.
 
 ## Current (local / trusted-network only)
 
@@ -9,23 +11,48 @@ This project does not yet implement OAuth/PKCE or client registration. The curre
    codeview init <project>
    codeview server start --detach
    ```
-2. Use the local MCP endpoint:
+2. Read `oauth-credentials.json` from the private path printed by the command.
+   Copy the relevant client ID and secret into the connector setup. Never
+   paste or share the owner password.
+3. Use the public HTTPS MCP endpoint printed by the command:
    ```text
-   http://127.0.0.1:17860/mcp
+   https://<your-tailscale-funnel-host>/mcp
    ```
-3. Stop when done:
+4. Complete OAuth consent in the browser using the owner password from the
+   credentials file. The connector receives its own token.
+5. Stop when done:
    ```sh
    codeview server stop
    ```
 
-`server start` also starts Tailscale Funnel and prints a public HTTPS URL. Because authentication is not implemented yet, treat Funnel exposure as temporary and only for trusted project content.
+The local endpoint is also protected and uses local HTTP for development. Keep
+Tailscale Funnel active only while the remote connector needs access.
 
-## Planned (not implemented)
+## Not yet verified end to end
 
-- OAuth 2.1 authorization code + PKCE for pre-registered clients
-- Owner consent flow and token revocation
-- Router-wide auth checks on every MCP route
-- Client commands: `codeview client list|register|connect`, `codeview revoke`
-- Claude web / ChatGPT web / Gemini web setup guides with exact URLs and registration steps
+- Hosted Claude, ChatGPT, and Gemini flows have not been verified against live
+  provider connector settings.
+- The Gemini redirect URI was copied from the Pods design at the user's
+  direction; confirm it is registered and appropriate for Codeview before
+  relying on Gemini connection support.
+- Provider-specific connector screens and exact setup fields still need a
+  disposable end-to-end walkthrough.
 
-Do not use the planned flow as current behavior; follow README + `docs/setup.md` for what works now.
+For the implemented protocol and security boundaries, see
+`docs/auth-design.md`. Do not treat provider compatibility as verified until
+the end-to-end walkthrough is complete.
+
+## OAuth client lifecycle
+
+```sh
+codeview oauth status
+codeview oauth list
+codeview oauth revoke claude --yes
+codeview oauth rotate chatgpt --yes
+```
+
+Revocation invalidates that client's authorization codes, consent sessions, and
+tokens. Rotation updates its secret in the private credentials file and revokes
+existing tokens; reconnect the client using the new secret from that file.
+Neither command prints secret values. Interactive sessions ask for
+confirmation; pass `--yes` for scripted use.

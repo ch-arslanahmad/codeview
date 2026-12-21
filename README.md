@@ -20,7 +20,7 @@ Let supported MCP clients explore one selected folder with small, bounded, read-
 AI client -> HTTPS (Tailscale Funnel) -> local Codeview MCP server -> selected project root
 ```
 
-> Current status: MCP read tools are implemented; OAuth/client registration/router-wide auth are not implemented yet. Treat Funnel exposure as trusted-only until auth lands.
+> Current status: MCP read tools and OAuth protection are implemented. Hosted-client setup has not yet been verified end to end; see `docs/connect-clients.md` and `problems.md`.
 
 ## Security & privacy boundaries
 
@@ -34,17 +34,18 @@ See `docs/mcp-tools.md` for tool-level limits and behavior.
 
 ## Current features
 
-- **CLI (implemented):** `init`, `doctor`, `status`, `server start|stop`, `serve` (alias), `tip`, `completion`, `uninstall`.
+- **CLI (implemented):** `init`, `doctor`, `status`, `server start|stop`, `serve` (alias), `oauth status|revoke|rotate`, `tip`, `completion`, `uninstall`.
 - **MCP tools (implemented):** `ping`, `config`, `tree`, `list_dir`, `find_files`, `read_file`, `read_range`, `search_text`, `search_symbol`, `heading`.
 - **Safety (implemented):** path confinement, deny rules, Git-aware ignore handling, UTF-8/binary checks, redaction, bounded outputs.
 - **Remote transport (implemented):** local HTTP MCP endpoint; `server start` can manage Tailscale Funnel.
+- **Authentication (implemented):** embedded OAuth authorization code + PKCE, owner consent, opaque persistent tokens, protected-resource validation, and router-wide MCP bearer-token checks.
+- **OAuth lifecycle (implemented):** `codeview oauth status`, per-client `revoke`, and secret `rotate`. Rotation updates the private credentials file; secrets are never printed.
 
 ## Planned
 
-- OAuth 2.1 authorization code + PKCE for pre-registered clients, owner consent, revocation, router-wide auth.
-- Client/log commands: `client list|register|connect`, `revoke`, `log --limit <count>`.
-- Call logs (metadata only) and stronger lifecycle hardening.
-- Full Claude web / ChatGPT web / Gemini web connection docs.
+- External hosted-client verification and final connection instructions for Claude web, ChatGPT web, and Gemini.
+- Full provider-specific setup walkthroughs.
+- Call logs (metadata only) and richer client connect/setup commands.
 
 ## Quick start
 
@@ -72,6 +73,10 @@ codeview status [--json]
 codeview server start [-d|--detach] [-p|--port <port>]
 codeview server stop
 codeview serve [-d|--detach] [-p|--port <port>]   # alias
+codeview oauth status [--json]
+codeview oauth list [--json]                    # status alias
+codeview oauth revoke <claude|chatgpt|gemini> [--yes] [--json]
+codeview oauth rotate <claude|chatgpt|gemini> [--yes] [--json]
 codeview tip [--json]
 codeview completion [bash|zsh|fish]
 codeview uninstall
@@ -80,7 +85,7 @@ codeview uninstall
 Notes:
 - `doctor` reports setup checks; `status` includes local server/Funnel runtime state.
 - Human-readable output is default; `--json` emits a stable `{schema, command, status, data}` envelope.
-- Do not pass secrets as CLI args. (Future auth flows will use `CODEVIEW_OWNER_PASSWORD` or stdin.)
+- Do not pass secrets as CLI args. Initial OAuth credentials are stored in a private file under the OS app-config directory.
 
 ## MCP tools (summary)
 
@@ -103,8 +108,9 @@ Full inputs/outputs/examples: `docs/mcp-tools.md`.
 
 - TypeScript + Node.js 20+ (`node:http`, MCP SDK, zod)
 - Local JSON config in OS app-config dir (`codeview/config.json`)
+- OAuth state in a private `auth.sqlite` database; bootstrap credentials in an owner-only `oauth-credentials.json`
 - Read tools use filesystem + `git check-ignore` (when repo) + `rg` + `ctags`
-- Planned: SQLite for client/token/call-log metadata
+- `better-sqlite3` and Argon2id back persistent OAuth state and owner password verification
 
 ## Development
 
@@ -125,6 +131,6 @@ git config core.hooksPath scripts/hooks
 ## Known limits
 
 - Single selected project root; read-only.
-- No auth yet (do not expose publicly without trusted controls).
+- OAuth protects `/mcp`; discovery and authorization endpoints must be reachable through the configured HTTPS ingress.
 - `search_symbol`/source `heading` currently support TS/TSX/Python and require `ctags`; `search_text` requires `rg`.
-- No `client`/`revoke`/`log` commands yet.
+- No dynamic client registration, client connect command, or call-log command yet.
