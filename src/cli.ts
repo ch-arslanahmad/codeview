@@ -6,8 +6,15 @@ import { runServe } from "./commands/serve.js";
 import { getServerRuntimeStatus, startDetachedServer, stopServer } from "./commands/server.js";
 import { getTip } from "./commands/tip.js";
 import { getCompletionScript, isCompletionShell, supportedShells } from "./commands/completion.js";
-import { isInteractive } from "./prompts.js";
+import { isInteractive, PromptSession } from "./prompts.js";
 import { makeEnvelope } from "./envelope.js";
+import {
+  getOAuthClientStatus,
+  normalizeOAuthClientId,
+  revokeOAuthClient,
+  rotateOAuthClientSecret,
+} from "./auth/clients.js";
+import { ensureAuthBootstrap } from "./auth/bootstrap.js";
 
 type ParsedArgs = {
   command: string | undefined;
@@ -17,6 +24,7 @@ type ParsedArgs = {
   host: string | undefined;
   port: number | undefined;
   detach: boolean;
+  yes: boolean;
 };
 
 function parseArgs(argv: string[]): ParsedArgs {
@@ -26,6 +34,7 @@ function parseArgs(argv: string[]): ParsedArgs {
   let host: string | undefined;
   let port: number | undefined;
   let detach = false;
+  let yes = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "--json") {
@@ -34,6 +43,10 @@ function parseArgs(argv: string[]): ParsedArgs {
     }
     if (arg === "--no-install") {
       noInstall = true;
+      continue;
+    }
+    if (arg === "--yes" || arg === "-y") {
+      yes = true;
       continue;
     }
     if (arg === "-d" || arg === "--detach") {
@@ -67,6 +80,7 @@ function parseArgs(argv: string[]): ParsedArgs {
     host,
     port,
     detach,
+    yes,
   };
 }
 
@@ -299,6 +313,9 @@ function printHelp(): void {
         ["serve [-d|--detach] [-p|--port PORT]", "Alias for server start."],
       ]),
       ...section("Utilities", [
+        ["oauth status|list", "Show active OAuth connections."],
+        ["oauth revoke <client> [--yes]", "Revoke one OAuth client's access."],
+        ["oauth rotate <client> [--yes]", "Rotate one OAuth client secret."],
         ["tip", "Show a usage tip."],
         ["completion [bash|zsh|fish]", "Print a shell completion script."],
         ["uninstall", "Remove the CLI link, completions, and local config."],
@@ -310,7 +327,7 @@ function printHelp(): void {
 }
 
 async function main(argv: string[]): Promise<number> {
-  const { command, positionals, json, noInstall, host, port, detach } = parseArgs(argv);
+  const { command, positionals, json, noInstall, host, port, detach, yes } = parseArgs(argv);
 
   if (!command || command === "help" || command === "--help" || command === "-h") {
     if (json) {
@@ -323,6 +340,7 @@ async function main(argv: string[]): Promise<number> {
             "status",
             "server",
             "serve",
+            "oauth",
             "tip",
             "completion",
             "uninstall",
@@ -334,6 +352,9 @@ async function main(argv: string[]): Promise<number> {
             "codeview server start [-d|--detach] [-p|--port PORT]",
             "codeview server stop",
             "codeview serve [-d|--detach] [-p|--port PORT]",
+            "codeview oauth status|list [--json]",
+            "codeview oauth revoke <claude|chatgpt|gemini> [--yes] [--json]",
+            "codeview oauth rotate <claude|chatgpt|gemini> [--yes] [--json]",
             "codeview tip [--json]",
             "codeview completion [bash|zsh|fish]",
             "codeview uninstall",
@@ -399,6 +420,122 @@ async function main(argv: string[]): Promise<number> {
       printHuman(formatStatusHuman(data));
     }
     return data.ok ? 0 : 1;
+  }
+
+  if (command === "oauth") {
+    const action = positionals[0];
+    const clientId = positionals[1];
+    try {
+      const bootstrap = await ensureAuthBootstrap();
+      if ((action === "status" || action === "list") && !clientId) {
+        const clients = getOAuthClientStatus();
+        if (json) {
+          printJson(makeEnvelope("oauth status", 200, { clients }));
+        } else {
+          printHuman(header("oauth status"));
+          printHuman("");
+          for (const client of clients) {
+            const state = client.connected ? "Connected" : "Not connected";
+            printHuman(
+              `  ${label(client.name)} ${color(state, client.connected ? "1;32" : "1;33", useColor())} ${dim(`(${client.activeAccessTokens} access, ${client.activeRefreshTokens} refresh)`)}`,
+            );
+            if (client.expiresAt)
+              printHuman(
+                `  ${" ".repeat(12)}${dim(`refresh expires ${client.expiresAt.slice(0, 10)}`)}`,
+              );
+          }
+        }
+        return 0;
+      }
+      if ((action === "revoke" || action === "rotate") && clientId) {
+        const resolvedClientId = normalizeOAuthClientId(clientId);
+        if (!resolvedClientId) {
+          const message = `Unknown OAuth client: ${clientId}`;
+          if (json) {
+            printJson(
+              makeEnvelope(`oauth ${action}`, 400, {
+                error: message,
+                clients: ["claude", "chatgpt", "gemini"],
+              }),
+            );
+          } else {
+            printHuman(`  ${color("Error", "1;31", useColor())}  ${message}`);
+          }
+          return 1;
+        }
+        let confirmed = yes;
+        if (!confirmed && isInteractive()) {
+          const prompts = new PromptSession();
+          try {
+            confirmed = await prompts.askConfirm(
+              action === "revoke"
+                ? `Revoke all Codeview tokens for ${resolvedClientId}?`
+                : `Rotate the ${resolvedClientId} secret and revoke its existing tokens?`,
+              false,
+            );
+          } finally {
+            prompts.close();
+          }
+        }
+        if (!confirmed) {
+          const message = isInteractive()
+            ? "Cancelled."
+            : "Confirmation required. Re-run with --yes.";
+          if (json) printJson(makeEnvelope(`oauth ${action}`, 409, { error: message }));
+          else printHuman(`  ${color("Cancelled", "1;33", useColor())}  ${message}`);
+          return 1;
+        }
+        const ok =
+          action === "revoke"
+            ? revokeOAuthClient(resolvedClientId)
+            : rotateOAuthClientSecret(resolvedClientId);
+        if (!ok) {
+          if (json) {
+            printJson(
+              makeEnvelope(`oauth ${action}`, 400, {
+                error: `Unknown client: ${clientId}`,
+                clients: ["claude", "chatgpt", "gemini"],
+              }),
+            );
+          } else {
+            printHuman(
+              `  ${color("Error", "1;31", useColor())}  Unknown OAuth client: ${clientId}`,
+            );
+          }
+          return 1;
+        }
+        const data = {
+          ok: true,
+          clientId: resolvedClientId,
+          message:
+            action === "revoke"
+              ? `Revoked all grants and tokens for ${resolvedClientId}.`
+              : `Rotated the ${resolvedClientId} client secret and revoked its existing grants and tokens.`,
+          ...(action === "rotate" ? { credentialsPath: bootstrap.credentialsPath } : {}),
+        };
+        if (json) {
+          printJson(makeEnvelope(`oauth ${action}`, 200, data));
+        } else {
+          printHuman(header(`oauth ${action}`));
+          printHuman("");
+          printHuman(`  ${label("Status")} ${color("Done", "1;32", useColor())}`);
+          printHuman(`  ${dim(data.message)}`);
+          if (data.credentialsPath)
+            printHuman(`  ${label("Credentials")} ${pathValue(data.credentialsPath)}`);
+        }
+        return 0;
+      }
+      const message =
+        "Use `codeview oauth status`, `codeview oauth revoke <client>`, or `codeview oauth rotate <client>`.";
+      if (json) printJson(makeEnvelope("oauth", 400, { error: message }));
+      else printHuman(`  ${color("Error", "1;31", useColor())}  ${message}`);
+      return 1;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (json) printJson(makeEnvelope(`oauth ${action ?? "command"}`, 500, { error: message }));
+      else printHuman(`  ${color("Error", "1;31", useColor())}  ${message}`);
+      return 1;
+    }
   }
 
   if (command === "tip") {
@@ -470,6 +607,8 @@ async function main(argv: string[]): Promise<number> {
       if (data.pid) printHuman(`  ${label("PID")} ${dim(String(data.pid))}`);
       if (data.localUrl) printHuman(`  ${label("Local URL")} ${pathValue(data.localUrl)}`);
       if (data.tunnelUrl) printHuman(`  ${label("Cloud URL")} ${pathValue(data.tunnelUrl)}`);
+      if (data.credentialsPath)
+        printHuman(`  ${label("OAuth setup")} ${pathValue(data.credentialsPath)}`);
       printHuman(`  ${dim(data.message)}`);
     }
     return data.ok ? 0 : 1;
@@ -492,11 +631,12 @@ async function main(argv: string[]): Promise<number> {
       printHuman(`  ${label("Status")} ${color("Running", "1;32", useColor())}`);
       printHuman(`  ${label("URL")} ${pathValue(data.url ?? null)}`);
       printHuman(`  ${label("Cloud URL")} ${pathValue(data.tunnelUrl ?? null)}`);
+      printHuman(`  ${label("OAuth setup")} ${pathValue(data.credentialsPath ?? null)}`);
       printHuman(`  ${label("Host")} ${dim(data.host)}`);
       printHuman(`  ${label("Port")} ${dim(String(data.port))}`);
       printHuman("");
       printHuman(
-        `  ${dim("Tailscale Funnel is enabled without authentication. Press Ctrl+C to stop the server and tunnel.")}`,
+        `  ${dim("OAuth protection is active. Press Ctrl+C to stop the server and tunnel.")}`,
       );
     }
     if (!data.ok) return 1;
