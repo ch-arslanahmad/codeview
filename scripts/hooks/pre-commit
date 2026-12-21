@@ -1,0 +1,28 @@
+#!/usr/bin/env sh
+set -eu
+
+staged_files=$(git diff --cached --name-only --diff-filter=ACMR)
+if [ -n "$staged_files" ]; then
+  non_doc_files=$(printf '%s\n' "$staged_files" | grep -Ev '(^docs/|\.md$)' || true)
+  if [ -z "$non_doc_files" ]; then
+    echo "pre-commit: docs-only changes; skipping checks."
+    exit 0
+  fi
+fi
+
+echo "pre-commit: format check..."
+npm run format
+
+echo "pre-commit: lint..."
+npm run lint
+
+echo "pre-commit: typecheck..."
+npm run typecheck
+
+echo "pre-commit: tests..."
+npm run test
+
+echo "pre-commit: build..."
+npm run build
+
+echo "pre-commit: all checks passed."

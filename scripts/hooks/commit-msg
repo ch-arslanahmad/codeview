@@ -1,0 +1,18 @@
+#!/usr/bin/env sh
+set -eu
+
+msg_file="$1"
+subject=$(sed -n '1p' "$msg_file")
+
+# Allow merge/fixup/squash commits.
+case "$subject" in
+  Merge\ *|fixup!\ *|squash!\ *) exit 0 ;;
+esac
+
+pattern='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?(!)?: [^ ].+'
+if ! printf '%s\n' "$subject" | grep -Eq "$pattern"; then
+  echo "Invalid commit message (expected Conventional Commit)." >&2
+  echo "Example: feat: add server start command" >&2
+  echo "Got: $subject" >&2
+  exit 1
+fi
