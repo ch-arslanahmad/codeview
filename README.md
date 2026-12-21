@@ -27,10 +27,10 @@ AI client -> HTTPS URL -> tunnel provider -> Codeview running locally -> selecte
 ## Security & Privacy Boundaries
 
 - **Root Confinement:** Project paths are confined to the selected root. Traversal, encoded traversal, absolute/out-of-root access, and symlink escapes are rejected.
-- **Ignore & Deny Rules:** Git-ignored or git-excluded files (`.git/info/exclude`), `.git`, dependency/build output, private application state, and denied secret/key files are excluded. Fails safely if Git ignore evaluation is unavailable.
+- **Ignore & Deny Rules:** Git ignore rules are applied only when the selected root itself contains a `.git` marker. Non-Git folders do not invoke Git and use Codeview's built-in exclusions for `.git`, common dependency/build/temp directories, and denied secret/key files.
 - **Redaction:** Returned source snippets redact `password`, `secret`, `token`, and `api_key` values in common colon/equal and quoted formats while retaining safe placeholders such as `${NAME}`.
-- **OAuth + PKCE & Router-Wide Auth:** Uses OAuth authorization code flow with PKCE for pre-registered clients, owner consent, secure token storage, protected-resource validation, revocation, and rate limits. Every MCP route is protected by router-wide auth checks before tool execution.
-- **Tailscale HTTPS/Funnel:** Remote access is through owner-configured Tailscale HTTPS/Funnel. Codeview does not expose an unauthenticated listener or silently bind to a public interface.
+- **OAuth + PKCE & Router-Wide Auth (planned):** The current Step 6 server does not yet implement OAuth or authentication.
+- **Tailscale HTTPS/Funnel:** `codeview server start` starts Funnel and `codeview server stop` shuts it down. The current endpoint is unauthenticated and publicly reachable while Funnel is enabled.
 - **Private State Outside Project Root:** Credentials, SQLite database, JSON config, process metadata, and call logs are stored outside the served project in the OS application configuration directory under `codeview/`.
 - **No Secrets in CLI Args/Logs:** Secrets (such as `CODEVIEW_OWNER_PASSWORD` or stdin) are never accepted via command-line arguments and are never logged.
 
@@ -38,14 +38,14 @@ AI client -> HTTPS URL -> tunnel provider -> Codeview running locally -> selecte
 
 ### Basic Features
 
-- CLI commands for setup, diagnostics, server start/stop/status, client management, revocation, and call-log viewing.
-- Authenticated MCP server over HTTP for read-only access to one selected project.
-- MCP tools: `ping`, `tree`, `list_dir`, `find_files`, `read_file`, `read_range`, `search_text`, `search_symbol`, and `heading`.
+- CLI commands for setup, diagnostics, server start/stop, and local tips/completion/uninstall.
+- MCP server over HTTP for read-only access to one selected project.
+- Implemented MCP tools: `ping`, `tree`, and `config`.
 - Conditional Git inspection tools: `git_status`, `git_diff`, and `git_log` when the selected project is a Git repository.
 
 ### Intended Features
 
-- Confine every tool to the selected project root; reject traversal, symlink escapes, private state, denied files, and Git-ignored paths.
+- Expand the implemented `ping`, `tree`, and `config` tools to the full planned toolset; keep path confinement and apply Git ignore rules only for Git working trees.
 - Bound directory traversal, search results, file reads, line ranges, and subprocess output, with clear truncation metadata.
 - Reject binary and invalid UTF-8 reads, and redact common password, secret, token, and API key values from returned content.
 - Authenticate registered clients using OAuth authorization code with PKCE, owner consent, protected-resource checks, token revocation, and rate limits.
@@ -59,16 +59,17 @@ AI client -> HTTPS URL -> tunnel provider -> Codeview running locally -> selecte
 
 Canonical command surface (README is the current authoritative contract; unbuilt commands are marked planned):
 
-- Implemented now: `init`, `doctor`, `status` (alias of `doctor`), `tip`, `completion`, `uninstall`
-- Planned (target): `start`, `stop`, `client list`, `client register`, `client connect <client_id_or_name>`, `revoke <client_id_or_name>`, `log --limit <count>`
+- Implemented now: `init`, `doctor`, `status` (setup + server/Funnel runtime), `server start [-d|--detach] [-p|--port PORT]`, `server stop`, `serve [-d|--detach] [-p|--port PORT]` (alias), `tip`, `completion`, `uninstall`
+- Planned (target): `client list`, `client register`, `client connect <client_id_or_name>`, `revoke <client_id_or_name>`, `log --limit <count>`
 
-`doctor` reports local setup/health checks. `status` currently aliases `doctor`; when server lifecycle is implemented, server/runtime status will be added as a planned follow-up without breaking the current alias contract unless explicitly decided.
+`server start` runs the MCP server and starts Tailscale Funnel; add `--detach` (or `-d`) to run it in the background. Use `--port PORT` or `-p PORT` to choose the local port. `server stop` stops both. Funnel exposes the unauthenticated MCP endpoint to the public internet, so use only on a trusted project and stop it when finished. `doctor` reports setup/health checks; `status` reports those checks plus server and Funnel state.
 
 ### MCP Tools, Defaults, and Limits
 
-A project-scoped MCP HTTP server with nine read-only tools: `ping`, `tree`, `list_dir`, `find_files`, `read_file`, `read_range`, `search_text`, `search_symbol`, and `heading`.
+A project-scoped MCP HTTP server currently exposes three read-only tools: `ping`, `tree`, and `config`. The remaining planned tools are `list_dir`, `find_files`, `read_file`, `read_range`, `search_text`, `search_symbol`, and `heading`.
 
 - `ping`: returns `pong` to confirm the MCP server is responsive.
+- `tree` and `config`: identify the selected project by folder name; they do not expose the machine's absolute project path to MCP clients.
 
 - `tree`: depth `4`, limit `100`
 - `list_dir`: depth `1`, limit `100`
@@ -273,14 +274,18 @@ Then run `init`. The repo includes a cross-platform Python launcher (`./codeview
 
 If the config file is missing or you run `init` again, it reconfigures using the path you give (or the folder you pick). No separate install/setup command is needed.
 
-For server/client operation (planned), the server will run locally and registered clients will connect over authenticated HTTPS.
+Server commands (implemented):
 
 ```bash
-# Planned (not implemented yet)
-codeview start --detach
-codeview start --port <port>
-codeview stop
-codeview status            # planned: server/runtime status (currently aliases doctor)
+codeview server start --detach
+codeview server start --port <port>
+codeview server stop
+codeview status            # setup, local server, and Funnel state
+```
+
+Client management (planned):
+
+```bash
 codeview client list
 codeview client register
 codeview client connect <client_id_or_name>
@@ -288,11 +293,11 @@ codeview revoke <client_id_or_name>
 codeview log --limit <count>
 ```
 
-Health/setup checks (implemented now):
+Setup checks:
 
 ```bash
-codeview doctor            # setup/health checks
-codeview status            # alias of doctor (current)
+codeview doctor            # setup/health checks only
+codeview status            # setup checks plus server/Funnel status
 codeview doctor --json     # machine-readable envelope
 ```
 
@@ -325,7 +330,7 @@ The CLI is supposed to be pretty and good:
 
 - Tests use isolated fixtures and fake credentials (never real project data or real secrets).
 - Security invariants (traversal, symlink, ignore/deny rules, redaction, OAuth/PKCE failures, router-wide protection, revocation, and lifecycle failures) are tested on rejection paths before success paths.
-- Git hooks enforce Conventional Commit format and fast, deterministic offline checks.
+- Git hooks in `scripts/hooks/` enforce Conventional Commit messages (`commit-msg`), run format/lint/typecheck/test/build before commit (`pre-commit`, skipped for docs-only commits: `*.md` / `docs/`), and run the same full verification before push (`pre-push`). Enable once per clone: `git config core.hooksPath scripts/hooks`.
 - CI runs install, lint/format, tests, and build on supported Node.js 20+ LTS versions.
 - Documented setup is verified in a clean clone using disposable data and an isolated end-to-end flow before release.
 
