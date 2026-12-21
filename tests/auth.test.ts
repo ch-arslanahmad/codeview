@@ -21,6 +21,8 @@ const CLIENT_ID = "claude";
 const REDIRECT_URIS: Record<string, string> = {
   claude: "https://claude.ai/api/mcp/auth_callback",
   chatgpt: "https://chatgpt.com/connector_platform_oauth_redirect",
+  gemini:
+    "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-2bf5c976f6ac4f92e21668d9",
 };
 
 type Credentials = { ownerPassword: string; clients: Record<string, string> };
@@ -80,7 +82,11 @@ async function authorize(
   baseUrl: string,
   resource: string,
   credentials: Credentials,
-  options: { clientId?: string; redirectUri?: string; challenge?: string } = {},
+  options: {
+    clientId?: string;
+    redirectUri?: string;
+    challenge?: string;
+  } = {},
 ): Promise<{ accessToken: string; refreshToken: string }> {
   const verifier = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~";
   const challenge = options.challenge ?? verifierChallenge(verifier);
@@ -99,18 +105,21 @@ async function authorize(
   const page = await fetch(`${baseUrl}/oauth/authorize?${params}`);
   assert.equal(page.status, 200);
   const html = await page.text();
-  const csrf = html.match(/name="csrf" value="([^"]+)"/)?.[1];
-  const cookie = page.headers.get("set-cookie")?.split(";")[0];
-  assert.ok(csrf);
-  assert.ok(cookie);
+  assert.match(html, new RegExp(`action="${baseUrl}/oauth/authorize"`));
+  assert.ok(
+    page.headers.get("content-security-policy")?.includes(`form-action ${new URL(baseUrl).origin}`),
+  );
+  assert.ok(page.headers.get("content-security-policy")?.includes(" https:;"));
 
   const consent = await fetch(`${baseUrl}/oauth/authorize`, {
     method: "POST",
     headers: {
-      cookie,
       "content-type": "application/x-www-form-urlencoded",
     },
-    body: new URLSearchParams({ csrf, password: credentials.ownerPassword }),
+    body: new URLSearchParams({
+      ...Object.fromEntries(params),
+      password: credentials.ownerPassword,
+    }),
     redirect: "manual",
   });
   assert.equal(consent.status, 302);
@@ -393,22 +402,23 @@ test("redirect URI, resource, PKCE, expiry, and scope failures are rejected", as
       scope: "codeview:read",
       resource: ctx.server.url,
     }).toString();
-    const page = await fetch(wrongPasswordAuthorizeUrl);
-    const csrf = (await page.text()).match(/name="csrf" value="([^"]+)"/)?.[1];
-    const cookie = page.headers.get("set-cookie")?.split(";")[0];
-    assert.ok(csrf && cookie);
+    await fetch(wrongPasswordAuthorizeUrl);
+    const consentFields = Object.fromEntries(wrongPasswordAuthorizeUrl.searchParams);
     const badPassword = await fetch(`${baseUrl}/oauth/authorize`, {
       method: "POST",
-      headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ csrf, password: "incorrect-password" }),
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ ...consentFields, password: "incorrect-password" }),
     });
     assert.equal(badPassword.status, 200);
     assert.match(await badPassword.text(), /incorrect/);
 
     const consented = await fetch(`${baseUrl}/oauth/authorize`, {
       method: "POST",
-      headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ csrf, password: ctx.credentials.ownerPassword }),
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        ...consentFields,
+        password: ctx.credentials.ownerPassword,
+      }),
       redirect: "manual",
     });
     assert.equal(consented.status, 302);
@@ -547,6 +557,89 @@ test("redirect URI, resource, PKCE, expiry, and scope failures are rejected", as
       scopeFailureBody.result._meta["mcp/www_authenticate"][0]!,
       /error="insufficient_scope"/,
     );
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test("OAuth consent POST validates its submitted request without a browser session", async () => {
+  const ctx = await startIsolatedServer();
+  try {
+    const tokens = await authorize(
+      new URL(ctx.server.url).origin,
+      ctx.server.url,
+      ctx.credentials,
+      {
+        clientId: "gemini",
+        redirectUri: "https://oauth-redirect.googleusercontent.com/r/another-user",
+      },
+    );
+    assert.ok(tokens.accessToken);
+    assert.ok(tokens.refreshToken);
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test("Gemini accepts Google-hosted callback IDs under the registered redirect prefix only", async () => {
+  const ctx = await startIsolatedServer();
+  try {
+    const baseUrl = new URL(ctx.server.url).origin;
+    const authorizeUrl = (redirectUri: string, clientId = "gemini", state = "state") => {
+      const url = new URL(`${baseUrl}/oauth/authorize`);
+      url.search = new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        response_type: "code",
+        state,
+        code_challenge: "A".repeat(43),
+        code_challenge_method: "S256",
+        scope: "codeview:read",
+        resource: ctx.server.url,
+      }).toString();
+      return url;
+    };
+
+    assert.equal(
+      (await fetch(authorizeUrl("https://oauth-redirect.googleusercontent.com/r/another-user")))
+        .status,
+      200,
+    );
+    assert.equal(
+      (
+        await fetch(
+          authorizeUrl(
+            "https://oauth-redirect.googleusercontent.com/r/another-user",
+            "gemini",
+            "s".repeat(2048),
+          ),
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await fetch(
+          authorizeUrl(
+            "https://oauth-redirect.googleusercontent.com/r/another-user",
+            "gemini",
+            "s".repeat(4097),
+          ),
+        )
+      ).status,
+      400,
+    );
+    for (const [redirectUri, clientId] of [
+      ["https://oauth-redirect.googleusercontent.com.evil.example/r/attacker", "gemini"],
+      ["https://oauth-redirect.googleusercontent.com/other/attacker", "gemini"],
+      [
+        "https://oauth-redirect.googleusercontent.com/r/attacker?next=https://evil.example",
+        "gemini",
+      ],
+      ["https://oauth-redirect.googleusercontent.com/r/another-user", "claude"],
+    ]) {
+      assert.equal((await fetch(authorizeUrl(redirectUri!, clientId!))).status, 400);
+    }
   } finally {
     await ctx.cleanup();
   }

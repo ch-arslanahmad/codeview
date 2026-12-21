@@ -5,7 +5,6 @@ import { getAuthDatabase } from "./storage.js";
 const READ_SCOPE = "codeview:read";
 const OFFLINE_SCOPE = "offline_access";
 const AUTH_CODE_TTL_MS = 5 * 60_000;
-const SESSION_TTL_MS = 10 * 60_000;
 const ACCESS_TTL_MS = 60 * 60_000;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60_000;
 const MAX_BODY_BYTES = 32 * 1024;
@@ -63,27 +62,22 @@ function escapeHtml(value: string): string {
 function sendConsent(
   res: ServerResponse,
   clientName: string,
-  redirectUri: string,
-  scope: string,
-  csrf: string,
-  sessionToken: string,
+  auth: AuthorizeRequest,
+  resourceUrl: string,
   error?: string,
-  secure = true,
 ): void {
   const safeClient = escapeHtml(clientName);
-  const safeRedirect = escapeHtml(new URL(redirectUri).host);
-  const safeScope = escapeHtml(scope);
+  const safeRedirect = escapeHtml(new URL(auth.redirectUri).host);
+  const safeScope = escapeHtml(auth.scope);
+  const authorizeUrl = new URL("/oauth/authorize", resourceUrl).toString();
+  const authorizeOrigin = new URL(resourceUrl).origin;
   const errorBlock = error ? `<p class="error">${escapeHtml(error)}</p>` : "";
   res.statusCode = 200;
   res.setHeader("content-type", "text/html; charset=utf-8");
   res.setHeader("cache-control", "no-store");
   res.setHeader(
     "content-security-policy",
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
-  );
-  res.setHeader(
-    "set-cookie",
-    `codeview_oauth_session=${encodeURIComponent(sessionToken)}; Path=/oauth/authorize; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure ? "; Secure" : ""}`,
+    `default-src 'none'; style-src 'unsafe-inline'; form-action ${authorizeOrigin} https:; frame-ancestors 'none'`,
   );
   res.end(`<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -94,27 +88,19 @@ function sendConsent(
 <p>Redirect destination: <code>${safeRedirect}</code></p>
 <p>Requested permissions: <code>${safeScope}</code></p>
 ${errorBlock}
-<form method="post" action="/oauth/authorize">
-  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+<form method="post" action="${escapeHtml(authorizeUrl)}">
+  <input type="hidden" name="client_id" value="${escapeHtml(auth.clientId)}">
+  <input type="hidden" name="redirect_uri" value="${escapeHtml(auth.redirectUri)}">
+  <input type="hidden" name="response_type" value="code">
+  <input type="hidden" name="state" value="${escapeHtml(auth.state)}">
+  <input type="hidden" name="code_challenge" value="${escapeHtml(auth.challenge)}">
+  <input type="hidden" name="code_challenge_method" value="S256">
+  <input type="hidden" name="scope" value="${escapeHtml(auth.scope)}">
+  <input type="hidden" name="resource" value="${escapeHtml(auth.resource)}">
   <label for="password">Owner password</label>
   <input id="password" name="password" type="password" autocomplete="current-password" required>
   <button type="submit">Approve and connect</button>
 </form></html>`);
-}
-
-function parseCookies(header: string | undefined): Map<string, string> {
-  const cookies = new Map<string, string>();
-  for (const piece of (header ?? "").split(";")) {
-    const index = piece.indexOf("=");
-    if (index <= 0) continue;
-    const name = piece.slice(0, index).trim();
-    try {
-      cookies.set(name, decodeURIComponent(piece.slice(index + 1).trim()));
-    } catch {
-      // Ignore malformed cookies.
-    }
-  }
-  return cookies;
 }
 
 async function readForm(req: IncomingMessage): Promise<URLSearchParams> {
@@ -173,6 +159,31 @@ function clientFor(id: string): ClientRow | undefined {
     | undefined;
 }
 
+function isRegisteredRedirectUri(
+  clientId: string,
+  redirectUri: string,
+  registeredUris: string[],
+): boolean {
+  if (registeredUris.includes(redirectUri)) return true;
+  if (clientId !== "gemini") return false;
+  try {
+    const uri = new URL(redirectUri);
+    return (
+      uri.protocol === "https:" &&
+      uri.origin === "https://oauth-redirect.googleusercontent.com" &&
+      uri.pathname.startsWith("/r/") &&
+      uri.pathname.length > 3 &&
+      !uri.pathname.slice(3).includes("/") &&
+      !uri.search &&
+      !uri.hash &&
+      !uri.username &&
+      !uri.password
+    );
+  } catch {
+    return false;
+  }
+}
+
 function parseScopes(scope: string): string[] | null {
   const parts = [...new Set(scope.split(/\s+/).filter(Boolean))];
   if (
@@ -194,9 +205,16 @@ function makeAuthorizeRequest(url: URL, resourceUrl: string): AuthorizeRequest |
   if (!client) return "Unknown client.";
   if (url.searchParams.get("response_type") !== "code")
     return "Only response_type=code is supported.";
-  if (!redirectUri || !JSON.parse(client.redirect_uris as string).includes(redirectUri))
+  if (
+    !redirectUri ||
+    !isRegisteredRedirectUri(
+      clientId,
+      redirectUri,
+      JSON.parse(client.redirect_uris as string) as string[],
+    )
+  )
     return "The redirect URI is not registered for this client.";
-  if (!state || state.length > 512) return "A valid state parameter is required.";
+  if (!state || state.length > 4096) return "A valid state parameter is required.";
   if (
     url.searchParams.get("code_challenge_method") !== "S256" ||
     !/^[A-Za-z0-9_-]{43}$/.test(challenge)
@@ -208,16 +226,11 @@ function makeAuthorizeRequest(url: URL, resourceUrl: string): AuthorizeRequest |
   return { clientId, redirectUri, state, challenge, scope: scopes.join(" "), resource };
 }
 
-function sessionCookie(req: IncomingMessage): string | undefined {
-  return parseCookies(req.headers.cookie).get("codeview_oauth_session");
-}
-
 async function authorizeGet(
   req: IncomingMessage,
   res: ServerResponse,
   url: URL,
   resourceUrl: string,
-  secure: boolean,
 ): Promise<void> {
   const remote = req.socket.remoteAddress ?? "unknown";
   if (!rateAllowed(`authorize:${remote}`, 60, 60_000)) {
@@ -229,32 +242,16 @@ async function authorizeGet(
     sendJson(res, 400, { error: "invalid_request", error_description: auth });
     return;
   }
-  const token = randomToken();
-  const csrf = randomToken(24);
   const db = getAuthDatabase();
-  db.prepare("DELETE FROM auth_sessions WHERE expires_at <= ?").run(Date.now());
   db.prepare("DELETE FROM auth_codes WHERE expires_at <= ?").run(Date.now());
-  db.prepare(
-    "INSERT INTO auth_sessions (session_hash, csrf_hash, request_json, expires_at) VALUES (?, ?, ?, ?)",
-  ).run(hashToken(token), hashToken(csrf), JSON.stringify(auth), Date.now() + SESSION_TTL_MS);
   const client = clientFor(auth.clientId)!;
-  sendConsent(
-    res,
-    client.client_name,
-    auth.redirectUri,
-    auth.scope,
-    csrf,
-    token,
-    undefined,
-    secure,
-  );
+  sendConsent(res, client.client_name, auth, resourceUrl);
 }
 
 async function authorizePost(
   req: IncomingMessage,
   res: ServerResponse,
   resourceUrl: string,
-  secure: boolean,
 ): Promise<void> {
   const remote = req.socket.remoteAddress ?? "unknown";
   const rateKey = `login:${remote}`;
@@ -270,37 +267,26 @@ async function authorizePost(
     return;
   }
   const form = await readForm(req);
-  const cookie = sessionCookie(req);
-  const csrf = form.get("csrf") ?? "";
-  if (!cookie || !csrf) {
-    sendJson(res, 400, {
-      error: "invalid_request",
-      error_description: "Consent session is missing.",
-    });
+  const authUrl = new URL("/oauth/authorize", `http://localhost`);
+  for (const key of [
+    "client_id",
+    "redirect_uri",
+    "response_type",
+    "state",
+    "code_challenge",
+    "code_challenge_method",
+    "scope",
+    "resource",
+  ]) {
+    const value = form.get(key);
+    if (value !== null) authUrl.searchParams.set(key, value);
+  }
+  const auth = makeAuthorizeRequest(authUrl, resourceUrl);
+  if (typeof auth === "string") {
+    sendJson(res, 400, { error: "invalid_request", error_description: auth });
     return;
   }
   const db = getAuthDatabase();
-  const session = db
-    .prepare("SELECT * FROM auth_sessions WHERE session_hash = ? AND expires_at > ?")
-    .get(hashToken(cookie), Date.now()) as
-    | { session_hash: string; csrf_hash: string; request_json: string; expires_at: number }
-    | undefined;
-  if (!session || !safeEqual(session.csrf_hash, hashToken(csrf))) {
-    sendJson(res, 400, {
-      error: "invalid_request",
-      error_description: "Consent session is invalid or expired.",
-    });
-    return;
-  }
-  const auth = JSON.parse(session.request_json) as AuthorizeRequest;
-  if (auth.resource !== resourceUrl) {
-    db.prepare("DELETE FROM auth_sessions WHERE session_hash = ?").run(session.session_hash);
-    sendJson(res, 400, {
-      error: "invalid_request",
-      error_description: "The resource changed during authorization.",
-    });
-    return;
-  }
   const owner = db.prepare("SELECT password_hash FROM auth_owner WHERE id = 1").get() as
     | { password_hash: string }
     | undefined;
@@ -310,19 +296,15 @@ async function authorizePost(
     sendConsent(
       res,
       clientFor(auth.clientId)?.client_name ?? "Unknown client",
-      auth.redirectUri,
-      auth.scope,
-      csrf,
-      cookie,
+      auth,
+      resourceUrl,
       locked ? "Too many failed attempts. Try again later." : "Owner password is incorrect.",
-      secure,
     );
     return;
   }
 
   clearFailedLogin(rateKey);
   const code = randomToken();
-  db.prepare("DELETE FROM auth_sessions WHERE session_hash = ?").run(session.session_hash);
   db.prepare(
     "INSERT INTO auth_codes (code_hash, client_id, redirect_uri, scope, resource, challenge, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
   ).run(
@@ -341,10 +323,6 @@ async function authorizePost(
   res.statusCode = 302;
   res.setHeader("cache-control", "no-store");
   res.setHeader("location", redirect.toString());
-  res.setHeader(
-    "set-cookie",
-    "codeview_oauth_session=; Path=/oauth/authorize; HttpOnly; SameSite=Lax; Max-Age=0",
-  );
   res.end();
 }
 
@@ -581,7 +559,6 @@ export async function handleOAuthRequest(
   baseUrl: string,
 ): Promise<boolean> {
   const resourceUrl = `${baseUrl}/mcp`;
-  const secure = baseUrl.startsWith("https://");
 
   if (req.method === "GET" && url.pathname === "/.well-known/oauth-authorization-server") {
     sendMetadata(res, metadata(baseUrl));
@@ -605,7 +582,7 @@ export async function handleOAuthRequest(
     return true;
   }
   if (url.pathname === "/oauth/authorize" && req.method === "GET") {
-    await authorizeGet(req, res, url, resourceUrl, secure);
+    await authorizeGet(req, res, url, resourceUrl);
     return true;
   }
   if (url.pathname === "/oauth/authorize" && req.method === "POST") {
@@ -615,7 +592,7 @@ export async function handleOAuthRequest(
       sendJson(res, 415, { error: "unsupported_media_type" });
       return true;
     }
-    await authorizePost(req, res, resourceUrl, secure);
+    await authorizePost(req, res, resourceUrl);
     return true;
   }
   if (url.pathname === "/oauth/token" && req.method === "POST") {

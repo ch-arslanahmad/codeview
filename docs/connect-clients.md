@@ -30,11 +30,12 @@ Tailscale Funnel active only while the remote connector needs access.
 
 ## Not yet verified end to end
 
-- Hosted Claude, ChatGPT, and Gemini flows have not been verified against live
-  provider connector settings.
-- The Gemini redirect URI was copied from the Pods design at the user's
-  direction; confirm it is registered and appropriate for Codeview before
-  relying on Gemini connection support.
+- The user confirmed a live Gemini connection. Hosted Claude and ChatGPT flows
+  have not been confirmed end to end.
+- Gemini accepts callback IDs under Google's
+  `https://oauth-redirect.googleusercontent.com/r/` path. Confirm the URI
+  Gemini actually sends and its provider registration before relying on Gemini
+  connection support.
 - Provider-specific connector screens and exact setup fields still need a
   disposable end-to-end walkthrough.
 

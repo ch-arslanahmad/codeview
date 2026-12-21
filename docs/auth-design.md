@@ -19,12 +19,13 @@ TypeScript/Node server; it does not port the Python implementation.
 ## Clients and credential bootstrap
 
 - Use a fixed set of pre-registered confidential clients for supported hosted
-  AI connectors. Redirect URIs are allowlisted and matched exactly; do not use
-  wildcard prefix matching.
+  AI connectors. Claude and ChatGPT redirect URIs are matched exactly. Gemini
+  may use any single callback path segment under
+  `https://oauth-redirect.googleusercontent.com/r/`.
 - Client IDs are `claude`, `chatgpt`, and `gemini`. The ChatGPT redirect is
-  `https://chatgpt.com/connector_platform_oauth_redirect`; the Gemini redirect
-  is copied from the Pods design at the user's direction and remains subject
-  to provider-registration verification.
+  `https://chatgpt.com/connector_platform_oauth_redirect`; a known Gemini
+  callback is copied from the Pods design, while other user-specific callback
+  IDs under the Google prefix are accepted.
 - Generate client secrets and the initial owner password during local setup.
 - Put plaintext bootstrap credentials in a private file under Codeview's
   application config directory, with owner-only permissions. Never print them
@@ -36,10 +37,13 @@ TypeScript/Node server; it does not port the Python implementation.
 
 - Authorization Code with PKCE S256 only. Authorization codes are random,
   short-lived, hashed at rest, and consumed atomically once.
-- Validate client ID, exact redirect URI, response type, PKCE challenge/method,
-  requested scope, and resource before displaying/accepting consent.
-- Owner consent uses a password-backed form with CSRF protection, a secure
-  HttpOnly/SameSite cookie, and rate-limited login attempts.
+- Validate client ID, registered redirect URI, response type, PKCE
+  challenge/method, requested scope, and resource before displaying/accepting
+  consent.
+- Owner consent uses a password-backed form that submits the OAuth request
+  parameters with the password. The POST independently validates those
+  parameters before issuing a code, so it does not depend on browser cookies or
+  server-side consent-session state. Login attempts are rate-limited.
 - Publish OAuth authorization-server metadata and protected-resource metadata.
   Include the OAuth discovery endpoints required by the supported clients.
 - Implement authorization, token exchange, refresh, and RFC 7009 revocation
@@ -79,6 +83,6 @@ TypeScript/Node server; it does not port the Python implementation.
 
 This design follows Pods' architecture and behavior, but Codeview-specific
 requirements take precedence where they are stricter: credentials are written
-to a private bootstrap file instead of printed once, redirect URIs are exact
-matches (no wildcard prefixes), and auth must not allow a public unauthenticated
-MCP listener.
+to a private bootstrap file instead of printed once, and auth must not allow a
+public unauthenticated MCP listener. Gemini's callback prefix is limited to
+Google's HTTPS callback host and `/r/` path.
