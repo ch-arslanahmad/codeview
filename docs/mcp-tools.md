@@ -50,7 +50,7 @@ Returns safe project config (no absolute machine path).
 Lists a bounded directory tree.
 
 - **Input:** `{ "path"?: string, "depth"?: number, "limit"?: number }`
-- **Defaults:** `path="."`, `depth=4`, `limit=100`
+- **Defaults:** `path="."`, `depth=0`, `limit=100`
 - **Output (text):** project name and an ASCII tree. When truncated, includes a `[truncated]` line with counts.
 
 Example:

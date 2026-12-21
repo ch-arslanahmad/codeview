@@ -5,7 +5,7 @@ import { filterIgnoredPaths, isIgnored } from "../security/ignore.js";
 import { PathAccessError } from "../security/path.js";
 
 export const DEFAULTS = {
-  treeDepth: 4,
+  treeDepth: 0,
   treeLimit: 100,
   listDirDepth: 1,
   listDirLimit: 100,
