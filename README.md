@@ -88,7 +88,7 @@ Notes:
 |---|---|---|
 | `ping` | health check | returns `pong` |
 | `config` | safe project config | project name + port |
-| `tree` | directory tree | depth 0, limit 100 |
+| `tree` | directory tree | depth 1, limit 100 |
 | `list_dir` | directory listing | depth 1, limit 100 |
 | `find_files` | glob file search | limit 100 |
 | `read_file` | read UTF-8 text file | max 512 KB |

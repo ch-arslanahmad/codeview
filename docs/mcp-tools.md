@@ -50,8 +50,8 @@ Returns safe project config (no absolute machine path).
 Lists a bounded directory tree.
 
 - **Input:** `{ "path"?: string, "depth"?: number, "limit"?: number }`
-- **Defaults:** `path="."`, `depth=0`, `limit=100`
-- **Depth meaning:** `0` = project header only (no entries). `1` = immediate children. `2` = children + one more level, etc. (max 12).
+- **Defaults:** `path="."`, `depth=1`, `limit=100`
+- **Depth meaning:** `0` = project header only (no entries). `1` = immediate children (default). `2` = children + one more level, etc. (max 12).
 - **Output (text):** project name and an ASCII tree. When truncated, includes a `[truncated]` line with counts.
 
 Example request:

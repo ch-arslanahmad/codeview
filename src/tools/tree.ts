@@ -16,7 +16,7 @@ export type TreeResult = {
   returned: number;
 };
 
-const DEFAULT_DEPTH = 0;
+const DEFAULT_DEPTH = 1;
 const DEFAULT_LIMIT = 100;
 const MAX_DEPTH = 12;
 const MAX_LIMIT = 1000;
