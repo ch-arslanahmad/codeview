@@ -31,7 +31,18 @@ test("mcp server exposes ping and tree tools over HTTP", async () => {
       await client.connect(transport);
       const tools = await client.listTools();
       const names = tools.tools.map((t) => t.name).sort();
-      assert.deepEqual(names, ["config", "ping", "tree"]);
+      assert.deepEqual(names, [
+        "config",
+        "find_files",
+        "heading",
+        "list_dir",
+        "ping",
+        "read_file",
+        "read_range",
+        "search_symbol",
+        "search_text",
+        "tree",
+      ]);
       assert.doesNotMatch(
         tools.tools.map((tool) => tool.description ?? "").join("\n"),
         new RegExp(projectRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
