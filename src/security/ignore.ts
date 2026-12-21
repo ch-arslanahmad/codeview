@@ -31,12 +31,8 @@ export function filterIgnoredPaths(rootAbs: string, relPaths: string[]): string[
   try {
     res = spawnSync("git", args, { encoding: "utf8", input, maxBuffer: 8 * 1024 * 1024 });
   } catch (err) {
-    // Fail-safe: git unavailable or not a repository → treat no paths as ignored.
     const message = err instanceof Error ? err.message : String(err);
-    console.warn(
-      `[codeview] Could not run git check-ignore on "${rootAbs}" (${message}) — falling back to ignoring nothing.`,
-    );
-    return relPaths;
+    throw new IgnoreCheckError(`Failed to run git check-ignore: ${message}`);
   }
   if (res.error) {
     throw new IgnoreCheckError(`Failed to run git check-ignore: ${res.error.message}`);

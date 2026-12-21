@@ -1,49 +1,61 @@
-# Setup (scaffold)
+# Setup
 
-This document will be completed as Codeview is implemented.
+## Prerequisites
 
-## Current state
+- Node.js 20+ (CI also runs 22 and 24)
+- npm
+- `rg` (ripgrep) for `search_text`
+- Universal Ctags (`ctags`) for `search_symbol` and `heading` on source files
+- Tailscale (optional, for `server start` Funnel exposure)
 
-Early scaffold. `init`, `doctor` and `uninstall` are implemented (human-readable output by default, `--json` for the JSON envelope). The MCP server and tools are not built yet.
-
-## Install the CLI locally
+## Install
 
 From the repository root:
 
 ```sh
 npm install
 npm run build
-./codeview init
 ```
 
-`init` symlinks `dist/cli.js` to `$XDG_BIN_HOME/codeview` (default: `~/.local/bin/codeview`), prints a `PATH` hint if that directory is not already on `PATH`, and saves the project folder to the OS app-config `codeview/config.json` (outside the project). Re-running it is safe. Note that `init` does **not** build the project — run `npm install` and `npm run build` first.
+## Configure a project
 
 ```sh
-codeview doctor
-codeview doctor --json
+./codeview init            # pick/configure current directory (interactive prompt when run bare)
+./codeview init <path>     # configure an explicit project path
+./codeview init --no-install
 ```
 
-To uninstall:
+`init` saves config in the OS app-config `codeview/` directory (outside the served project):
+
+- `config.json`: `projectRoot`, `port` (default `17860`)
+
+It also installs the CLI on PATH and shell completion (best-effort). It does **not** run `doctor` automatically.
+
+## Health and status
 
 ```sh
-./codeview uninstall      # removes the PATH symlink and the local config file
+codeview doctor            # setup checks
+codeview status            # setup checks + local server/Funnel runtime state
+codeview doctor --json     # machine-readable envelope
 ```
 
-To remove manually instead:
+## Run the MCP server
 
 ```sh
-rm "$XDG_BIN_HOME/codeview" 2>/dev/null || rm "$HOME/.local/bin/codeview"
-rm "$HOME/.config/codeview/config.json" 2>/dev/null || true
+codeview server start                  # foreground
+codeview server start --detach         # background
+codeview server start --port 17860     # custom local port
+codeview server stop
 ```
 
-## Planned quick start
+`server start` also starts Tailscale Funnel and prints the public MCP URL. The current server slice is unauthenticated while Funnel is active, so expose only trusted project content and stop it when done.
+
+Local MCP endpoint (default): `http://127.0.0.1:17860/mcp`
+
+## Uninstall local state
 
 ```sh
-npm install
-npm run build
-node dist/cli.js init <project>
-node dist/cli.js start --detach
-node dist/cli.js client connect <client_id_or_name>
+codeview uninstall
 ```
 
-Sensitive values (such as the owner password) must be provided via `CODEVIEW_OWNER_PASSWORD` or stdin, never command-line arguments.
+Removes the PATH symlink/completion/config artifacts created by `init`.
