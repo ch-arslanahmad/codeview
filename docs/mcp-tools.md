@@ -51,12 +51,48 @@ Lists a bounded directory tree.
 
 - **Input:** `{ "path"?: string, "depth"?: number, "limit"?: number }`
 - **Defaults:** `path="."`, `depth=0`, `limit=100`
+- **Depth meaning:** `0` = project header only (no entries). `1` = immediate children. `2` = children + one more level, etc. (max 12).
 - **Output (text):** project name and an ASCII tree. When truncated, includes a `[truncated]` line with counts.
 
-Example:
+Example request:
 
 ```json
-{ "path": "src", "depth": 2, "limit": 100 }
+{ "path": ".", "depth": 2, "limit": 100 }
+```
+
+Example output (`depth=0`):
+
+```text
+Project: my-project
+```
+
+Example output (`depth=1`):
+
+```text
+Project: my-project
+├── docs/
+├── src/
+├── tests/
+├── package.json
+└── README.md
+```
+
+Example output (`depth=2`):
+
+```text
+Project: my-project
+├── docs/
+│   ├── mcp-tools.md
+│   └── setup.md
+├── src/
+│   ├── server/
+│   ├── tools/
+│   ├── cli.ts
+│   └── config.ts
+├── tests/
+│   └── tree-tool.test.ts
+├── package.json
+└── README.md
 ```
 
 ### `list_dir`
