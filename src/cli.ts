@@ -2,6 +2,8 @@
 import { runDoctor } from "./commands/doctor.js";
 import { runInit } from "./commands/init.js";
 import { runUninstall } from "./commands/uninstall.js";
+import { runServe } from "./commands/serve.js";
+import { getServerRuntimeStatus, startDetachedServer, stopServer } from "./commands/server.js";
 import { getTip } from "./commands/tip.js";
 import { getCompletionScript, isCompletionShell, supportedShells } from "./commands/completion.js";
 import { isInteractive } from "./prompts.js";
@@ -12,13 +14,20 @@ type ParsedArgs = {
   positionals: string[];
   json: boolean;
   noInstall: boolean;
+  host: string | undefined;
+  port: number | undefined;
+  detach: boolean;
 };
 
 function parseArgs(argv: string[]): ParsedArgs {
   const positionals: string[] = [];
   let json = false;
   let noInstall = false;
-  for (const arg of argv) {
+  let host: string | undefined;
+  let port: number | undefined;
+  let detach = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
     if (arg === "--json") {
       json = true;
       continue;
@@ -27,9 +36,38 @@ function parseArgs(argv: string[]): ParsedArgs {
       noInstall = true;
       continue;
     }
+    if (arg === "-d" || arg === "--detach") {
+      detach = true;
+      continue;
+    }
+    if (arg === "--host") {
+      host = argv[++i];
+      continue;
+    }
+    if (arg.startsWith("--host=")) {
+      host = arg.slice("--host=".length);
+      continue;
+    }
+    if (arg === "--port" || arg === "-p") {
+      const v = argv[++i];
+      port = v ? Number(v) : undefined;
+      continue;
+    }
+    if (arg.startsWith("--port=")) {
+      port = Number(arg.slice("--port=".length));
+      continue;
+    }
     positionals.push(arg);
   }
-  return { command: positionals[0], positionals: positionals.slice(1), json, noInstall };
+  return {
+    command: positionals[0],
+    positionals: positionals.slice(1),
+    json,
+    noInstall,
+    host,
+    port,
+    detach,
+  };
 }
 
 function printJson(value: unknown): void {
@@ -120,7 +158,13 @@ function tipBox(title: string, lines: string[]): string {
     const padded = line.padEnd(contentWidth, " ");
     return `│ ${padded} │`;
   });
-  const box = [top, "│" + " ".repeat(innerWidth) + "│", ...rendered, "│" + " ".repeat(innerWidth) + "│", bottom];
+  const box = [
+    top,
+    "│" + " ".repeat(innerWidth) + "│",
+    ...rendered,
+    "│" + " ".repeat(innerWidth) + "│",
+    bottom,
+  ];
   return box.map((line) => `  ${color(line, "36", enabled)}`).join("\n");
 }
 
@@ -140,7 +184,9 @@ function formatInitHuman(data: Awaited<ReturnType<typeof runInit>>): string {
   lines.push(`  ${color(data.message, data.ok ? "32" : "33", enabled)}`);
   if (!data.install.ok && data.install.attempted) {
     lines.push("");
-    lines.push(`  ${color("Tip", "1;33", enabled)} run \`npm run build\` in the repo, then re-run \`codeview init\`.`);
+    lines.push(
+      `  ${color("Tip", "1;33", enabled)} run \`npm run build\` in the repo, then re-run \`codeview init\`.`,
+    );
   }
   return lines.join("\n");
 }
@@ -150,7 +196,9 @@ function formatDoctorHuman(data: ReturnType<typeof runDoctor>, command = "doctor
   lines.push(header(command));
   lines.push("");
   lines.push(statusLine(data.ok));
-  lines.push(`  ${label("Configured")} ${data.configured ? color("yes", "32", useColor()) : color("no", "33", useColor())}`);
+  lines.push(
+    `  ${label("Configured")} ${data.configured ? color("yes", "32", useColor()) : color("no", "33", useColor())}`,
+  );
   lines.push(`  ${label("Project")} ${pathValue(data.projectRoot, "none (run codeview init)")}`);
   lines.push(`  ${label("Config")} ${dim(data.configPath)}`);
   lines.push("");
@@ -175,64 +223,117 @@ function formatDoctorHuman(data: ReturnType<typeof runDoctor>, command = "doctor
   return lines.join("\n");
 }
 
+function formatStatusHuman(data: ReturnType<typeof runDoctor>): string {
+  const runtime = getServerRuntimeStatus();
+  const lines = [
+    formatDoctorHuman(data, "status"),
+    "",
+    `  ${color("Runtime", "1", useColor())}`,
+    `  ${color("─".repeat(42), "2", useColor())}`,
+    `  ${label("Server")}${color(
+      runtime.serverRunning ? `Running${runtime.pid ? ` (PID ${runtime.pid})` : ""}` : "Stopped",
+      runtime.serverRunning ? "1;32" : "1;33",
+      useColor(),
+    )}`,
+    `  ${label("Tunnel")}${color(
+      runtime.tunnelRunning === null ? "Unknown" : runtime.tunnelRunning ? "Running" : "Stopped",
+      runtime.tunnelRunning === true ? "1;32" : runtime.tunnelRunning === false ? "1;33" : "1;31",
+      useColor(),
+    )}`,
+  ];
+  if (runtime.localUrl) lines.push(`  ${label("Local URL")}${pathValue(runtime.localUrl)}`);
+  if (runtime.tunnelUrl) lines.push(`  ${label("Cloud URL")}${pathValue(runtime.tunnelUrl)}`);
+  if (runtime.tunnelRunning === null) lines.push(`  ${dim(runtime.tunnelDetail)}`);
+  return lines.join("\n");
+}
+
 function formatUninstallHuman(data: ReturnType<typeof runUninstall>): string {
   const lines: string[] = [];
   lines.push(header("uninstall"));
   lines.push("");
-  lines.push(`  ${label("Status")} ${data.ok ? color("Done", "1;32", useColor()) : color("Needs attention", "1;33", useColor())}`);
+  lines.push(
+    `  ${label("Status")} ${data.ok ? color("Done", "1;32", useColor()) : color("Needs attention", "1;33", useColor())}`,
+  );
   lines.push("");
   lines.push(`  ${dim(data.detail)}`);
   return lines.join("\n");
 }
 
 function formatTipHuman(data: ReturnType<typeof getTip>): string {
-  return [
-    header("tip"),
-    "",
-    tipBox("TIP", [data.tip]),
-  ].join("\n");
+  return [header("tip"), "", tipBox("TIP", [data.tip])].join("\n");
 }
 
 function printHelp(): void {
   const enabled = useColor();
+  const section = (title: string, entries: Array<[string, string]>): string[] => {
+    const commandWidth = Math.max(34, ...entries.map(([command]) => command.length + 2));
+    return [
+      "",
+      `  ${color(title, "1", enabled)}`,
+      `  ${color("─".repeat(42), "2", enabled)}`,
+      ...entries.map(
+        ([command, description]) =>
+          `  ${color(command.padEnd(commandWidth), "36", enabled)}${description}`,
+      ),
+    ];
+  };
   printHuman(
     [
-      header(""),
+      header("help"),
       "",
-      `  ${color("Usage", "1;90", enabled)}`,
-      "    codeview init [project-path] [--no-install] [--json]",
-      "    codeview doctor [--json]",
-      "    codeview status [--json]      (alias of doctor)",
-      "    codeview tip [--json]",
-      "    codeview completion [bash|zsh|fish]",
-      "    codeview uninstall",
+      `  ${color("Usage", "1;90", enabled)}  codeview <command> [options]`,
+      ...section("Project", [
+        [
+          "init [project-path] [--no-install]",
+          "Configure the folder to serve and add Codeview to PATH.",
+        ],
+        ["doctor", "Check local configuration and prerequisites."],
+        ["status", "Alias of doctor."],
+      ]),
+      ...section("Server & remote access", [
+        [
+          "server start [-d|--detach] [-p|--port PORT]",
+          "Start MCP and Tailscale Funnel; detach to background.",
+        ],
+        ["server stop", "Stop the MCP server and Funnel."],
+        ["serve [-d|--detach] [-p|--port PORT]", "Alias for server start."],
+      ]),
+      ...section("Utilities", [
+        ["tip", "Show a usage tip."],
+        ["completion [bash|zsh|fish]", "Print a shell completion script."],
+        ["uninstall", "Remove the CLI link, completions, and local config."],
+      ]),
       "",
-      `  ${color("Notes", "1;90", enabled)}`,
-      "    init       Adds the CLI to PATH, installs shell completion, and configures the project folder.",
-      "               Bare `init` asks which folder to serve (with tab completion), then saves it.",
-      "               An explicit path (including '.') is always honored, no questions.",
-      "    doctor     Checks local setup.",
-      "    status     Alias of doctor.",
-      "    tip        Shows a random tip.",
-      "    completion Prints a shell completion script.",
-      "    uninstall  Removes the CLI symlink, completion files, and config.",
+      `  ${dim("Options: --port / -p selects the local server port; --json emits JSON output.")}`,
     ].join("\n"),
   );
 }
 
 async function main(argv: string[]): Promise<number> {
-  const { command, positionals, json, noInstall } = parseArgs(argv);
+  const { command, positionals, json, noInstall, host, port, detach } = parseArgs(argv);
 
   if (!command || command === "help" || command === "--help" || command === "-h") {
     if (json) {
       printJson(
         makeEnvelope("help", 200, {
-          message: "Codeview CLI (scaffold).",
-          commands: ["init", "doctor", "status", "tip", "completion", "uninstall"],
+          message: "Codeview CLI command reference.",
+          commands: [
+            "init",
+            "doctor",
+            "status",
+            "server",
+            "serve",
+            "tip",
+            "completion",
+            "uninstall",
+          ],
           usage: [
             "codeview init [project-path] [--no-install] [--json]",
             "codeview doctor [--json]",
             "codeview status [--json]",
+            "codeview server start [-d|--detach] [-p|--port PORT]",
+            "codeview server stop",
+            "codeview serve [-d|--detach] [-p|--port PORT]",
             "codeview tip [--json]",
             "codeview completion [bash|zsh|fish]",
             "codeview uninstall",
@@ -251,12 +352,14 @@ async function main(argv: string[]): Promise<number> {
       const cfg = runDoctor();
       if (!cfg.configured) {
         printHuman("");
-        printHuman(tipBox("TIP · Setup", [
-          "Run:  codeview init",
-          "",
-          "Pick a project folder to serve. Config is stored locally",
-          "in your OS app-config directory (no secrets).",
-        ]));
+        printHuman(
+          tipBox("TIP · Setup", [
+            "Run:  codeview init",
+            "",
+            "Pick a project folder to serve. Config is stored locally",
+            "in your OS app-config directory (no secrets).",
+          ]),
+        );
       }
     }
     return 0;
@@ -264,9 +367,10 @@ async function main(argv: string[]): Promise<number> {
 
   if (command === "init") {
     const projectArg = positionals[0];
-    const data = projectArg === undefined
-      ? await runInit({ noInstall, interactive: !json && isInteractive() })
-      : await runInit({ projectArg, noInstall, interactive: false });
+    const data =
+      projectArg === undefined
+        ? await runInit({ noInstall, interactive: !json && isInteractive() })
+        : await runInit({ projectArg, noInstall, interactive: false });
     const status = data.ok ? 200 : 400;
     if (json) {
       printJson(makeEnvelope("init", status, data));
@@ -276,12 +380,23 @@ async function main(argv: string[]): Promise<number> {
     return data.ok ? 0 : 1;
   }
 
-  if (command === "doctor" || command === "status") {
+  if (command === "doctor") {
     const data = runDoctor();
     if (json) {
       printJson(makeEnvelope(command, 200, data));
     } else {
       printHuman(formatDoctorHuman(data, command));
+    }
+    return data.ok ? 0 : 1;
+  }
+
+  if (command === "status") {
+    const data = runDoctor();
+    const runtime = getServerRuntimeStatus();
+    if (json) {
+      printJson(makeEnvelope("status", 200, { ...data, runtime }));
+    } else {
+      printHuman(formatStatusHuman(data));
     }
     return data.ok ? 0 : 1;
   }
@@ -300,9 +415,13 @@ async function main(argv: string[]): Promise<number> {
     const shellArg = positionals[0];
     if (!shellArg) {
       if (json) {
-        printJson(makeEnvelope("completion", 400, { error: "Missing shell. Use: bash, zsh, or fish." }));
+        printJson(
+          makeEnvelope("completion", 400, { error: "Missing shell. Use: bash, zsh, or fish." }),
+        );
       } else {
-        printHuman(`  ${color("Error", "1;31", useColor())}  Missing shell. Use: ${supportedShells().join(", ")}`);
+        printHuman(
+          `  ${color("Error", "1;31", useColor())}  Missing shell. Use: ${supportedShells().join(", ")}`,
+        );
       }
       return 1;
     }
@@ -316,6 +435,87 @@ async function main(argv: string[]): Promise<number> {
     }
     process.stdout.write(getCompletionScript(shellArg));
     return 0;
+  }
+
+  if ((command === "server" || command === "serve") && positionals[0] === "stop") {
+    const data = await stopServer();
+    if (json) {
+      printJson(makeEnvelope("server stop", data.ok ? 200 : 409, data));
+    } else {
+      printHuman(header("server stop"));
+      printHuman("");
+      printHuman(
+        `  ${label("Status")} ${color(data.ok ? "Stopped" : "Not running", data.ok ? "1;32" : "1;33", useColor())}`,
+      );
+      if (data.pid) printHuman(`  ${label("PID")} ${dim(String(data.pid))}`);
+      printHuman(`  ${dim(data.message)}`);
+    }
+    return data.ok ? 0 : 1;
+  }
+
+  if (
+    ((command === "server" && positionals[0] === "start") ||
+      (command === "serve" && positionals.length === 0)) &&
+    detach
+  ) {
+    const data = await startDetachedServer({ host, port });
+    if (json) {
+      printJson(makeEnvelope("server start", data.ok ? 200 : 500, data));
+    } else {
+      printHuman(header("server start --detach"));
+      printHuman("");
+      const status = !data.ok ? "Failed" : data.alreadyRunning ? "Already running" : "Running";
+      const statusColor = !data.ok ? "1;31" : data.alreadyRunning ? "1;33" : "1;32";
+      printHuman(`  ${label("Status")} ${color(status, statusColor, useColor())}`);
+      if (data.pid) printHuman(`  ${label("PID")} ${dim(String(data.pid))}`);
+      if (data.localUrl) printHuman(`  ${label("Local URL")} ${pathValue(data.localUrl)}`);
+      if (data.tunnelUrl) printHuman(`  ${label("Cloud URL")} ${pathValue(data.tunnelUrl)}`);
+      printHuman(`  ${dim(data.message)}`);
+    }
+    return data.ok ? 0 : 1;
+  }
+
+  if (
+    (command === "serve" && positionals.length === 0 && !detach) ||
+    (command === "server" && (positionals[0] === "start" || positionals[0] === "run") && !detach)
+  ) {
+    const action = command === "serve" ? "serve" : "server start";
+    const data = await runServe({ host, port });
+    if (json) {
+      printJson(makeEnvelope(action, data.ok ? 200 : 500, { ...data, close: undefined }));
+    } else if (!data.ok) {
+      printHuman(`  ${color("Error", "1;31", useColor())}  ${data.error ?? data.message}`);
+      return 1;
+    } else {
+      printHuman(header(action));
+      printHuman("");
+      printHuman(`  ${label("Status")} ${color("Running", "1;32", useColor())}`);
+      printHuman(`  ${label("URL")} ${pathValue(data.url ?? null)}`);
+      printHuman(`  ${label("Cloud URL")} ${pathValue(data.tunnelUrl ?? null)}`);
+      printHuman(`  ${label("Host")} ${dim(data.host)}`);
+      printHuman(`  ${label("Port")} ${dim(String(data.port))}`);
+      printHuman("");
+      printHuman(
+        `  ${dim("Tailscale Funnel is enabled without authentication. Press Ctrl+C to stop the server and tunnel.")}`,
+      );
+    }
+    if (!data.ok) return 1;
+    const shutdown = async () => {
+      try {
+        await data.close?.();
+      } finally {
+        process.exit(0);
+      }
+    };
+    process.on("SIGINT", () => {
+      void shutdown();
+    });
+    process.on("SIGTERM", () => {
+      void shutdown();
+    });
+    await new Promise(() => {
+      // keep process alive until signal
+    });
   }
 
   if (command === "uninstall") {

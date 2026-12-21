@@ -18,7 +18,7 @@ _codeview_completions() {
   COMPREPLY=()
   cur="\${COMP_WORDS[COMP_CWORD]}"
   prev="\${COMP_WORDS[COMP_CWORD-1]}"
-  local cmds="init doctor status uninstall completion tip help --help -h --json"
+  local cmds="init doctor status server serve uninstall completion tip help --help -h --json"
   if [[ \${COMP_CWORD} -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "\${cmds}" -- "\${cur}") )
     return 0
@@ -43,6 +43,8 @@ _codeview() {
     'init:Configure the project folder and add CLI to PATH'
     'doctor:Check local setup'
     'status:Check local setup (alias of doctor)'
+    'server:Start or stop MCP server and Tailscale Funnel'
+    'serve:Start MCP server and Tailscale Funnel (foreground)'
     'uninstall:Remove CLI symlink and config'
     'completion:Print or install shell completion'
     'tip:Show a random tip'
@@ -71,6 +73,8 @@ complete -c codeview -f
 complete -c codeview -n "__fish_use_subcommand" -a "init" -d "Configure project folder and add CLI to PATH"
 complete -c codeview -n "__fish_use_subcommand" -a "doctor" -d "Check local setup"
 complete -c codeview -n "__fish_use_subcommand" -a "status" -d "Check local setup (alias of doctor)"
+complete -c codeview -n "__fish_use_subcommand" -a "server" -d "Start or stop MCP server and Tailscale Funnel"
+complete -c codeview -n "__fish_use_subcommand" -a "serve" -d "Start MCP server and Tailscale Funnel (foreground)"
 complete -c codeview -n "__fish_use_subcommand" -a "uninstall" -d "Remove CLI symlink and config"
 complete -c codeview -n "__fish_use_subcommand" -a "completion" -d "Print or install shell completion"
 complete -c codeview -n "__fish_use_subcommand" -a "tip" -d "Show a random tip"
@@ -121,23 +125,25 @@ export function completionPath(shell: CompletionShell): string {
   }
 }
 
-export function installCompletion(shell: CompletionShell | null = detectShell()): CompletionInstallResult {
+export function installCompletion(
+  shell: CompletionShell | null = detectShell(),
+): CompletionInstallResult {
   if (!shell) {
     return {
       attempted: false,
       ok: true,
       shell: null,
       path: null,
-      detail: "Shell not detected; skipped completion install. Run `codeview completion <bash|zsh|fish>`.",
+      detail:
+        "Shell not detected; skipped completion install. Run `codeview completion <bash|zsh|fish>`.",
     };
   }
   const target = completionPath(shell);
   try {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, getCompletionScript(shell), { mode: 0o644 });
-    const note = shell === "zsh"
-      ? `Installed ${target} (ensure it is on your fpath)`
-      : `Installed ${target}`;
+    const note =
+      shell === "zsh" ? `Installed ${target} (ensure it is on your fpath)` : `Installed ${target}`;
     return { attempted: true, ok: true, shell, path: target, detail: note };
   } catch (err) {
     return {

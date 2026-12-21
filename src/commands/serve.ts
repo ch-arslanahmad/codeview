@@ -1,0 +1,67 @@
+import { execFileSync } from "node:child_process";
+import { startServer } from "../server/mcp.js";
+import { clearServerState, writeServerState } from "./server.js";
+
+export type ServeData = {
+  ok: boolean;
+  url?: string;
+  host: string;
+  port: number;
+  tunnelUrl?: string;
+  projectRoot?: string;
+  message: string;
+  error?: string;
+};
+
+export async function runServe(
+  options: { host?: string | undefined; port?: number | undefined } = {},
+): Promise<ServeData & { close?: () => Promise<void> }> {
+  const host = options.host ?? "127.0.0.1";
+  const port = options.port ?? 17860;
+  let closeServer: (() => Promise<void>) | undefined;
+  try {
+    const server = await startServer({ host, port });
+    closeServer = server.close;
+    const actualPort = new URL(server.url).port;
+    const output = execFileSync("tailscale", ["funnel", "--bg", "--yes", `${host}:${actualPort}`], {
+      encoding: "utf8",
+      timeout: 15_000,
+    });
+    const tunnelUrl = output.match(/https:\/\/[^\s/]+/)?.[0];
+    if (!tunnelUrl) {
+      throw new Error(
+        `Tailscale Funnel started, but its HTTPS URL was not reported.\n${output.trim()}`,
+      );
+    }
+    const mcpTunnelUrl = `${tunnelUrl}/mcp`;
+    writeServerState({ pid: process.pid, localUrl: server.url, tunnelUrl: mcpTunnelUrl });
+    return {
+      ok: true,
+      url: server.url,
+      host,
+      port: Number(actualPort),
+      tunnelUrl: mcpTunnelUrl,
+      message: `Codeview MCP server listening at ${server.url}`,
+      close: async () => {
+        try {
+          execFileSync("tailscale", ["funnel", "--https=443", "off"], {
+            encoding: "utf8",
+            timeout: 15_000,
+          });
+        } finally {
+          clearServerState();
+          await server.close();
+        }
+      },
+    };
+  } catch (err) {
+    if (closeServer) await closeServer().catch(() => {});
+    return {
+      ok: false,
+      host,
+      port,
+      message: "Failed to start Codeview MCP server.",
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
