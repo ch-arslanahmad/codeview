@@ -103,15 +103,28 @@ function color(text: string, code: string, enabled: boolean): string {
 
 function header(command: string): string {
   const enabled = useColor();
-  return `  ${color("▎", "36", enabled)} ${color("codeview", "1;36", enabled)} ${color(command, "1;90", enabled)}`;
+  return `  ${color("codeview", "1;36", enabled)} ${color(command, "1;90", enabled)}`;
 }
 
 function label(text: string): string {
-  return color(text.padEnd(10), "1", useColor());
+  return color(text.padEnd(12), "1", useColor());
+}
+
+function kv(text: string, value: string): string {
+  return `  ${label(text)}${value}`;
+}
+
+function section(title: string): string {
+  return `  ${color(title, "1", useColor())}`;
 }
 
 function dim(text: string): string {
   return color(text, "2", useColor());
+}
+
+function errorLine(message: string): string {
+  const enabled = useColor();
+  return `  ${color("✖", "31", enabled)} ${color(message, "33", enabled)}`;
 }
 
 function pathValue(value: string | null, fallback = "not set"): string {
@@ -120,19 +133,29 @@ function pathValue(value: string | null, fallback = "not set"): string {
   return color(value, "1;36", enabled);
 }
 
+function statusValue(text: string, ok: boolean): string {
+  return color(text, ok ? "1;32" : "1;33", useColor());
+}
+
 function statusLine(ok: boolean): string {
-  const enabled = useColor();
-  const text = ok ? "Ready" : "Setup needed";
-  const code = ok ? "1;32" : "1;33";
-  return `  ${label("Status")} ${color(text, code, enabled)}`;
+  return kv("Status", statusValue(ok ? "Ready" : "Setup needed", ok));
 }
 
 function checkLine(name: string, ok: boolean, detail: string): string {
   const enabled = useColor();
   const mark = ok ? color("✔", "32", enabled) : color("✖", "33", enabled);
-  const nameText = color(name.padEnd(8), "1", enabled);
+  const nameText = color(name.padEnd(9), "1", enabled);
   const text = ok ? dim(detail) : color(detail, "33", enabled);
   return `  ${mark} ${nameText} ${text}`;
+}
+
+function hintLine(message: string): string {
+  const pad = " ".repeat(12);
+  return wrapLine(message, 60)
+    .map((line, index) =>
+      index === 0 ? kv("Hint", color(line, "1;33", useColor())) : `  ${pad}${dim(line)}`,
+    )
+    .join("\n");
 }
 
 function wrapLine(text: string, width: number): string[] {
@@ -161,25 +184,20 @@ function wrapLine(text: string, width: number): string[] {
   return out.length > 0 ? out : [""];
 }
 
-function tipBox(title: string, lines: string[]): string {
+function tipBlock(title: string, lines: string[]): string {
   const enabled = useColor();
-  const innerWidth = 62;
-  const contentWidth = innerWidth - 2;
-  const body = (lines.length > 0 ? lines : [""]).flatMap((line) => wrapLine(line, contentWidth));
-  const top = `┌─ ${title} ${"─".repeat(Math.max(0, innerWidth - title.length - 4))}┐`;
-  const bottom = `└${"─".repeat(innerWidth)}┘`;
-  const rendered = body.map((line) => {
-    const padded = line.padEnd(contentWidth, " ");
-    return `│ ${padded} │`;
-  });
-  const box = [
-    top,
-    "│" + " ".repeat(innerWidth) + "│",
-    ...rendered,
-    "│" + " ".repeat(innerWidth) + "│",
-    bottom,
+  const body = (lines.length > 0 ? lines : [""]).flatMap((line) => wrapLine(line, 68));
+  return [
+    `  ${color(title, "1;33", enabled)}`,
+    ...body.map((line) => (line ? `  ${dim(line)}` : "")),
+  ].join("\n");
+}
+
+function formatChecks(checks: Array<{ name: string; ok: boolean; detail: string }>): string[] {
+  return [
+    section("Checks"),
+    ...checks.map((check) => checkLine(check.name, check.ok, check.detail)),
   ];
-  return box.map((line) => `  ${color(line, "36", enabled)}`).join("\n");
 }
 
 function formatInitHuman(data: Awaited<ReturnType<typeof runInit>>): string {
@@ -188,12 +206,10 @@ function formatInitHuman(data: Awaited<ReturnType<typeof runInit>>): string {
   lines.push(header("init"));
   lines.push("");
   lines.push(statusLine(data.ok));
-  lines.push(`  ${label("Project")} ${pathValue(data.projectRoot)}`);
-  lines.push(`  ${label("Config")} ${dim(data.configPath)}`);
+  lines.push(kv("Project", pathValue(data.projectRoot)));
+  lines.push(kv("Config", dim(data.configPath)));
   lines.push("");
-  for (const check of data.checks) {
-    lines.push(checkLine(check.name, check.ok, check.detail));
-  }
+  lines.push(...formatChecks(data.checks));
   lines.push("");
   lines.push(`  ${color(data.message, data.ok ? "32" : "33", enabled)}`);
   if (!data.install.ok && data.install.attempted) {
@@ -211,24 +227,25 @@ function formatDoctorHuman(data: ReturnType<typeof runDoctor>, command = "doctor
   lines.push("");
   lines.push(statusLine(data.ok));
   lines.push(
-    `  ${label("Configured")} ${data.configured ? color("yes", "32", useColor()) : color("no", "33", useColor())}`,
+    kv(
+      "Configured",
+      data.configured ? color("yes", "32", useColor()) : color("no", "33", useColor()),
+    ),
   );
-  lines.push(`  ${label("Project")} ${pathValue(data.projectRoot, "none (run codeview init)")}`);
-  lines.push(`  ${label("Config")} ${dim(data.configPath)}`);
+  lines.push(kv("Project", pathValue(data.projectRoot, "none (run codeview init)")));
+  lines.push(kv("Config", dim(data.configPath)));
   lines.push("");
-  for (const check of data.checks) {
-    lines.push(checkLine(check.name, check.ok, check.detail));
-  }
+  lines.push(...formatChecks(data.checks));
   lines.push("");
   if (data.ok) {
     lines.push(`  ${dim("Ready to run.")}`);
   } else if (!data.configured) {
     lines.push(
-      tipBox("TIP · Setup", [
-        "Run:  codeview init",
+      tipBlock("TIP · Setup", [
+        "Run: codeview init",
         "",
-        "Pick a project folder to serve. Config is stored locally",
-        "in your OS app-config directory (no secrets).",
+        "Pick a project folder to serve. Config is stored locally in your OS",
+        "app-config directory (no secrets).",
       ]),
     );
   } else {
@@ -240,41 +257,60 @@ function formatDoctorHuman(data: ReturnType<typeof runDoctor>, command = "doctor
 function formatStatusHuman(data: ReturnType<typeof runDoctor>): string {
   const runtime = getServerRuntimeStatus();
   const lines = [
-    formatDoctorHuman(data, "status"),
+    header("status"),
     "",
-    `  ${color("Runtime", "1", useColor())}`,
-    `  ${color("─".repeat(42), "2", useColor())}`,
-    `  ${label("Server")}${color(
-      runtime.serverRunning ? `Running${runtime.pid ? ` (PID ${runtime.pid})` : ""}` : "Stopped",
-      runtime.serverRunning ? "1;32" : "1;33",
-      useColor(),
-    )}`,
-    `  ${label("Tunnel")}${color(
-      runtime.tunnelRunning === null ? "Unknown" : runtime.tunnelRunning ? "Running" : "Stopped",
-      runtime.tunnelRunning === true ? "1;32" : runtime.tunnelRunning === false ? "1;33" : "1;31",
-      useColor(),
-    )}`,
+    statusLine(data.ok),
+    kv("Project", pathValue(data.projectRoot, "none (run codeview init)")),
+    kv("Config", dim(data.configPath)),
+    "",
+    section("Runtime"),
+    kv(
+      "Server",
+      statusValue(
+        runtime.serverRunning ? `Running${runtime.pid ? ` (PID ${runtime.pid})` : ""}` : "Stopped",
+        runtime.serverRunning,
+      ),
+    ),
+    kv(
+      "Tunnel",
+      runtime.tunnelRunning === null
+        ? color("Unknown", "1;31", useColor())
+        : runtime.tunnelOrphaned
+          ? statusValue("Orphaned (Funnel on, no server)", false)
+          : statusValue(runtime.tunnelRunning ? "Running" : "Stopped", runtime.tunnelRunning),
+    ),
   ];
-  if (runtime.localUrl) lines.push(`  ${label("Local URL")}${pathValue(runtime.localUrl)}`);
-  if (runtime.tunnelUrl) lines.push(`  ${label("Cloud URL")}${pathValue(runtime.tunnelUrl)}`);
-  if (runtime.tunnelRunning === null) lines.push(`  ${dim(runtime.tunnelDetail)}`);
+  if (runtime.tunnelUrl) lines.push(kv("Cloud URL", pathValue(runtime.tunnelUrl)));
+  if (runtime.tunnelOrphaned && runtime.orphanTunnelUrl) {
+    lines.push(kv("Cloud URL", `${dim(runtime.orphanTunnelUrl)} ${dim("(inactive)")}`));
+  }
+  if (runtime.tunnelOrphaned) {
+    lines.push("");
+    lines.push(hintLine(runtime.tunnelDetail));
+  } else if (runtime.tunnelRunning === null) {
+    lines.push("");
+    lines.push(`  ${dim(runtime.tunnelDetail)}`);
+  } else if (data.ok && !runtime.serverRunning && runtime.tunnelRunning === false) {
+    lines.push("");
+    lines.push(hintLine("Run 'codeview server start' to start the server and tunnel."));
+  }
+  lines.push("");
+  lines.push(...formatChecks(data.checks));
   return lines.join("\n");
 }
 
 function formatUninstallHuman(data: ReturnType<typeof runUninstall>): string {
-  const lines: string[] = [];
-  lines.push(header("uninstall"));
-  lines.push("");
-  lines.push(
-    `  ${label("Status")} ${data.ok ? color("Done", "1;32", useColor()) : color("Needs attention", "1;33", useColor())}`,
-  );
-  lines.push("");
-  lines.push(`  ${dim(data.detail)}`);
-  return lines.join("\n");
+  return [
+    header("uninstall"),
+    "",
+    kv("Status", statusValue(data.ok ? "Done" : "Needs attention", data.ok)),
+    "",
+    `  ${dim(data.detail)}`,
+  ].join("\n");
 }
 
 function formatTipHuman(data: ReturnType<typeof getTip>): string {
-  return [header("tip"), "", tipBox("TIP", [data.tip])].join("\n");
+  return [header("tip"), "", tipBlock("TIP", [data.tip])].join("\n");
 }
 
 function printHelp(): void {
@@ -284,7 +320,6 @@ function printHelp(): void {
     return [
       "",
       `  ${color(title, "1", enabled)}`,
-      `  ${color("─".repeat(42), "2", enabled)}`,
       ...entries.map(
         ([command, description]) =>
           `  ${color(command.padEnd(commandWidth), "36", enabled)}${description}`,
@@ -302,7 +337,7 @@ function printHelp(): void {
           "Configure the folder to serve and add Codeview to PATH.",
         ],
         ["doctor", "Check local configuration and prerequisites."],
-        ["status", "Alias of doctor."],
+        ["status", "Show setup checks and server/tunnel runtime."],
       ]),
       ...section("Server & remote access", [
         [
@@ -363,7 +398,7 @@ async function main(argv: string[]): Promise<number> {
             "init adds the CLI to PATH (idempotent), installs shell completion, and configures the project folder.",
             "Bare 'init' asks which folder to serve (with tab completion), then saves it.",
             "An explicit path (including '.') is always honored without prompting.",
-            "status is an alias of doctor.",
+            "status shows setup checks and server/tunnel runtime.",
             "uninstall removes the CLI symlink, completion files, and configuration file.",
           ],
         }),
@@ -374,11 +409,11 @@ async function main(argv: string[]): Promise<number> {
       if (!cfg.configured) {
         printHuman("");
         printHuman(
-          tipBox("TIP · Setup", [
-            "Run:  codeview init",
+          tipBlock("TIP · Setup", [
+            "Run: codeview init",
             "",
-            "Pick a project folder to serve. Config is stored locally",
-            "in your OS app-config directory (no secrets).",
+            "Pick a project folder to serve. Config is stored locally in your OS",
+            "app-config directory (no secrets).",
           ]),
         );
       }
@@ -435,9 +470,15 @@ async function main(argv: string[]): Promise<number> {
           printHuman(header("oauth status"));
           printHuman("");
           for (const client of clients) {
-            const state = client.connected ? "Connected" : "Not connected";
+            const state = statusValue(
+              client.connected ? "Connected" : "Not connected",
+              client.connected,
+            );
             printHuman(
-              `  ${label(client.name)} ${color(state, client.connected ? "1;32" : "1;33", useColor())} ${dim(`(${client.activeAccessTokens} access, ${client.activeRefreshTokens} refresh)`)}`,
+              kv(
+                client.name,
+                `${state} ${dim(`(${client.activeAccessTokens} access, ${client.activeRefreshTokens} refresh)`)}`,
+              ),
             );
             if (client.expiresAt)
               printHuman(
@@ -459,7 +500,7 @@ async function main(argv: string[]): Promise<number> {
               }),
             );
           } else {
-            printHuman(`  ${color("Error", "1;31", useColor())}  ${message}`);
+            printHuman(errorLine(message));
           }
           return 1;
         }
@@ -482,7 +523,7 @@ async function main(argv: string[]): Promise<number> {
             ? "Cancelled."
             : "Confirmation required. Re-run with --yes.";
           if (json) printJson(makeEnvelope(`oauth ${action}`, 409, { error: message }));
-          else printHuman(`  ${color("Cancelled", "1;33", useColor())}  ${message}`);
+          else printHuman(errorLine(message));
           return 1;
         }
         const ok =
@@ -498,9 +539,7 @@ async function main(argv: string[]): Promise<number> {
               }),
             );
           } else {
-            printHuman(
-              `  ${color("Error", "1;31", useColor())}  Unknown OAuth client: ${clientId}`,
-            );
+            printHuman(errorLine(`Unknown OAuth client: ${clientId}`));
           }
           return 1;
         }
@@ -518,22 +557,21 @@ async function main(argv: string[]): Promise<number> {
         } else {
           printHuman(header(`oauth ${action}`));
           printHuman("");
-          printHuman(`  ${label("Status")} ${color("Done", "1;32", useColor())}`);
+          printHuman(kv("Status", statusValue("Done", true)));
           printHuman(`  ${dim(data.message)}`);
-          if (data.credentialsPath)
-            printHuman(`  ${label("Credentials")} ${pathValue(data.credentialsPath)}`);
+          if (data.credentialsPath) printHuman(kv("Credentials", pathValue(data.credentialsPath)));
         }
         return 0;
       }
       const message =
         "Use `codeview oauth status`, `codeview oauth revoke <client>`, or `codeview oauth rotate <client>`.";
       if (json) printJson(makeEnvelope("oauth", 400, { error: message }));
-      else printHuman(`  ${color("Error", "1;31", useColor())}  ${message}`);
+      else printHuman(errorLine(message));
       return 1;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (json) printJson(makeEnvelope(`oauth ${action ?? "command"}`, 500, { error: message }));
-      else printHuman(`  ${color("Error", "1;31", useColor())}  ${message}`);
+      else printHuman(errorLine(message));
       return 1;
     }
   }
@@ -556,9 +594,7 @@ async function main(argv: string[]): Promise<number> {
           makeEnvelope("completion", 400, { error: "Missing shell. Use: bash, zsh, or fish." }),
         );
       } else {
-        printHuman(
-          `  ${color("Error", "1;31", useColor())}  Missing shell. Use: ${supportedShells().join(", ")}`,
-        );
+        printHuman(errorLine(`Missing shell. Use: ${supportedShells().join(", ")}`));
       }
       return 1;
     }
@@ -566,7 +602,7 @@ async function main(argv: string[]): Promise<number> {
       if (json) {
         printJson(makeEnvelope("completion", 400, { error: `Unsupported shell: ${shellArg}` }));
       } else {
-        printHuman(`  ${color("Error", "1;31", useColor())}  Unsupported shell: ${shellArg}`);
+        printHuman(errorLine(`Unsupported shell: ${shellArg}`));
       }
       return 1;
     }
@@ -581,11 +617,9 @@ async function main(argv: string[]): Promise<number> {
     } else {
       printHuman(header("server stop"));
       printHuman("");
-      printHuman(
-        `  ${label("Status")} ${color(data.ok ? "Stopped" : "Not running", data.ok ? "1;32" : "1;33", useColor())}`,
-      );
-      if (data.pid) printHuman(`  ${label("PID")} ${dim(String(data.pid))}`);
-      printHuman(`  ${dim(data.message)}`);
+      printHuman(kv("Status", statusValue(data.ok ? "Stopped" : "Not running", data.ok)));
+      if (data.pid) printHuman(kv("PID", dim(String(data.pid))));
+      printHuman(kv("Message", dim(data.message)));
     }
     return data.ok ? 0 : 1;
   }
@@ -602,13 +636,11 @@ async function main(argv: string[]): Promise<number> {
       printHuman(header("server start --detach"));
       printHuman("");
       const status = !data.ok ? "Failed" : data.alreadyRunning ? "Already running" : "Running";
-      const statusColor = !data.ok ? "1;31" : data.alreadyRunning ? "1;33" : "1;32";
-      printHuman(`  ${label("Status")} ${color(status, statusColor, useColor())}`);
-      if (data.pid) printHuman(`  ${label("PID")} ${dim(String(data.pid))}`);
-      if (data.localUrl) printHuman(`  ${label("Local URL")} ${pathValue(data.localUrl)}`);
-      if (data.tunnelUrl) printHuman(`  ${label("Cloud URL")} ${pathValue(data.tunnelUrl)}`);
-      if (data.credentialsPath)
-        printHuman(`  ${label("OAuth setup")} ${pathValue(data.credentialsPath)}`);
+      printHuman(kv("Status", statusValue(status, data.ok && !data.alreadyRunning)));
+      if (data.pid) printHuman(kv("PID", dim(String(data.pid))));
+      if (data.localUrl) printHuman(kv("Local URL", pathValue(data.localUrl)));
+      if (data.tunnelUrl) printHuman(kv("Cloud URL", pathValue(data.tunnelUrl)));
+      if (data.credentialsPath) printHuman(kv("OAuth", pathValue(data.credentialsPath)));
       printHuman(`  ${dim(data.message)}`);
     }
     return data.ok ? 0 : 1;
@@ -623,17 +655,17 @@ async function main(argv: string[]): Promise<number> {
     if (json) {
       printJson(makeEnvelope(action, data.ok ? 200 : 500, { ...data, close: undefined }));
     } else if (!data.ok) {
-      printHuman(`  ${color("Error", "1;31", useColor())}  ${data.error ?? data.message}`);
+      printHuman(errorLine(data.error ?? data.message));
       return 1;
     } else {
       printHuman(header(action));
       printHuman("");
-      printHuman(`  ${label("Status")} ${color("Running", "1;32", useColor())}`);
-      printHuman(`  ${label("URL")} ${pathValue(data.url ?? null)}`);
-      printHuman(`  ${label("Cloud URL")} ${pathValue(data.tunnelUrl ?? null)}`);
-      printHuman(`  ${label("OAuth setup")} ${pathValue(data.credentialsPath ?? null)}`);
-      printHuman(`  ${label("Host")} ${dim(data.host)}`);
-      printHuman(`  ${label("Port")} ${dim(String(data.port))}`);
+      printHuman(kv("Status", statusValue("Running", true)));
+      printHuman(kv("Local URL", pathValue(data.url ?? null)));
+      printHuman(kv("Cloud URL", pathValue(data.tunnelUrl ?? null)));
+      printHuman(kv("OAuth", pathValue(data.credentialsPath ?? null)));
+      printHuman(kv("Host", dim(data.host)));
+      printHuman(kv("Port", dim(String(data.port))));
       printHuman("");
       printHuman(
         `  ${dim("OAuth protection is active. Press Ctrl+C to stop the server and tunnel.")}`,
@@ -672,13 +704,7 @@ async function main(argv: string[]): Promise<number> {
   if (json) {
     printJson(makeEnvelope(command, 400, data));
   } else {
-    const enabled = useColor();
-    printHuman(
-      [
-        `  ${color("Error", "1;31", enabled)}  ${data.error}`,
-        "  Run 'codeview --help' for usage.",
-      ].join("\n"),
-    );
+    printHuman([errorLine(data.error), `  ${dim("Run 'codeview --help' for usage.")}`].join("\n"));
   }
   return 1;
 }
