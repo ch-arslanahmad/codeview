@@ -1,4 +1,4 @@
-# Connect clients
+<img width="1869" height="965" alt="codeview-authorize-gemini" src="https://github.com/user-attachments/assets/4b119d38-d972-4fa1-877a-79a40d2b2537" /># Connect clients
 
 Codeview now has an embedded OAuth authorization server and protects `/mcp` with bearer tokens. Static, pre-registered connector clients use OAuth authorization code with PKCE. Dynamic client registration is not supported.
 
@@ -35,16 +35,41 @@ For the implemented protocol and security boundaries, see `docs/auth-design.md`.
 1. Create the connector from Plugins → Custom MCP servers.
 2. Add custom MCP server: Funnel URL, OAuth, client ID and secret (available at `~/.config/codeview/oauth-credentials.json`.
 3. Check the confirmation & then press, 'Create as a plugin'.
+
+<img width="1159" height="788" alt="chatgpt-plugin-custom-mcp-server" src="https://github.com/user-attachments/assets/9e687ea4-d77e-4476-a9ab-7dfb525c778f" />
+
+
 4. Check the consent dialog (Authorize Codeview). Enter owner password which also belongs in the `oauth-credentials.json` file.
-5. Then tell agent, 'use codeview and use ping tool'. This is a tool added just to test MCP connection by the agent.
+
+<img width="1869" height="965" alt="codeview-authorize-chatgpt" src="https://github.com/user-attachments/assets/f6c43e38-3278-408a-9b56-9a0bfc17a2a9" />
+
+
+6. Then tell agent, 'use codeview and use ping tool & see the configured directory'. This is a tool added just to test MCP connection by the agent.
+
+<img width="1042" height="594" alt="chatgpt-ping-pong-success" src="https://github.com/user-attachments/assets/99510482-b377-47e6-9792-696abc24068e" />
+
 
 ### Gemini
 
-1. Go to https://gemini.google.com/devmode or via `Settings > Developer Options`
+1. Go to https://gemini.google.com/devmode or via `Settings > Developer Options` & press 'Create New'.
+<img width="1863" height="873" alt="create-mcp-app" src="https://github.com/user-attachments/assets/aa0c9816-553c-40c5-b372-16798a105f7b" />
 1. Google account link consent.
+<img width="723" height="768" alt="google-account-link-consent" src="https://github.com/user-attachments/assets/e0c1c840-b778-4800-b44a-20aecad8ef4d" />
+
 1. Codeview owner consent (Authorize Codeview), requires the owner password.
+<img width="1869" height="965" alt="codeview-authorize-gemini" src="https://github.com/user-attachments/assets/f6c43e38-3278-408a-9b56-9a0bfc17a2a9" />
+
 1. Save custom app and approve tools.
-1. Connection Ready and Connected.
+
+<img width="999" height="510" alt="gemini-save-app-tools" src="https://github.com/user-attachments/assets/25fa3aac-8f89-4cd7-9a6b-fdc7a91bd3bc" />
+
+
+1. Then tell agent, 'use codeview and use ping tool & see the configured directory'. This is a tool added just to test MCP connection by the agent.
+
+<img width="915" height="369" alt="gemini-ping-pong-success" src="https://github.com/user-attachments/assets/3bca2e4c-8807-447d-a169-1d4b88e75781" />
+
+
+
 
 ## OAuth client lifecycle
 
