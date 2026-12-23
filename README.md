@@ -138,3 +138,7 @@ git config core.hooksPath scripts/hooks
 - OAuth protects `/mcp`; discovery and authorization endpoints must be reachable through the configured HTTPS ingress.
 - `search_symbol`/source `heading` currently support TS/TSX/Python and require `ctags`; `search_text` requires `rg`.
 - No dynamic client registration, client connect command, or call-log command yet.
+
+## Logos
+
+<img width="1254" height="1254" alt="logo-codeview" src="https://github.com/user-attachments/assets/8f593b2f-25c3-4ebf-aeac-8bedd1f79c6c" />
