@@ -1,4 +1,4 @@
-<img width="1869" height="965" alt="codeview-authorize-gemini" src="https://github.com/user-attachments/assets/4b119d38-d972-4fa1-877a-79a40d2b2537" /># Connect clients
+# Connect clients
 
 Codeview now has an embedded OAuth authorization server and protects `/mcp` with bearer tokens. Static, pre-registered connector clients use OAuth authorization code with PKCE. Dynamic client registration is not supported.
 
