@@ -1,4 +1,7 @@
+<img width="100" alt="image" src="https://github.com/user-attachments/assets/68e688b2-7118-47f7-9480-2e3cdacd6d19" />
+
 # Codeview
+
 
 A local MCP server that gives AI clients bounded, read-only access to one selected project directory.
 
