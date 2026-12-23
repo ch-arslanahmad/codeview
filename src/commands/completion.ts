@@ -18,7 +18,7 @@ _codeview_completions() {
   COMPREPLY=()
   cur="\${COMP_WORDS[COMP_CWORD]}"
   prev="\${COMP_WORDS[COMP_CWORD-1]}"
-  local cmds="init doctor status server serve uninstall completion tip help --help -h --json"
+  local cmds="init doctor status server serve oauth uninstall completion tip help --help -h --json"
   if [[ \${COMP_CWORD} -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "\${cmds}" -- "\${cur}") )
     return 0
@@ -29,6 +29,14 @@ _codeview_completions() {
       ;;
     completion)
       COMPREPLY=( $(compgen -W "bash zsh fish" -- "\${cur}") )
+      ;;
+    oauth)
+      COMPREPLY=( $(compgen -W "status list revoke rotate" -- "\${cur}") )
+      ;;
+    revoke|rotate)
+      if [[ \${COMP_WORDS[1]} == oauth ]]; then
+        COMPREPLY=( $(compgen -W "claude chatgpt gemini" -- "\${cur}") )
+      fi
       ;;
   esac
 }
@@ -45,6 +53,7 @@ _codeview() {
     'status:Check local setup (alias of doctor)'
     'server:Start or stop MCP server and Tailscale Funnel'
     'serve:Start MCP server and Tailscale Funnel (foreground)'
+    'oauth:Show status, revoke access, or rotate a client secret'
     'uninstall:Remove CLI symlink and config'
     'completion:Print or install shell completion'
     'tip:Show a random tip'
@@ -61,6 +70,13 @@ _codeview() {
       case \${words[1]} in
         init) _files -/ ;;
         completion) _values 'shell' bash zsh fish ;;
+        oauth)
+          if [[ \${CURRENT} -eq 3 ]]; then
+            _values 'action' status list revoke rotate
+          else
+            _values 'client' claude chatgpt gemini
+          fi
+          ;;
       esac
       ;;
   esac
@@ -75,12 +91,15 @@ complete -c codeview -n "__fish_use_subcommand" -a "doctor" -d "Check local setu
 complete -c codeview -n "__fish_use_subcommand" -a "status" -d "Check local setup (alias of doctor)"
 complete -c codeview -n "__fish_use_subcommand" -a "server" -d "Start or stop MCP server and Tailscale Funnel"
 complete -c codeview -n "__fish_use_subcommand" -a "serve" -d "Start MCP server and Tailscale Funnel (foreground)"
+complete -c codeview -n "__fish_use_subcommand" -a "oauth" -d "OAuth status, revocation, and secret rotation"
 complete -c codeview -n "__fish_use_subcommand" -a "uninstall" -d "Remove CLI symlink and config"
 complete -c codeview -n "__fish_use_subcommand" -a "completion" -d "Print or install shell completion"
 complete -c codeview -n "__fish_use_subcommand" -a "tip" -d "Show a random tip"
 complete -c codeview -n "__fish_use_subcommand" -a "help" -d "Show help"
 complete -c codeview -n "__fish_seen_subcommand_from init" -a "(__fish_complete_directories)"
 complete -c codeview -n "__fish_seen_subcommand_from completion" -a "bash zsh fish"
+complete -c codeview -n "__fish_seen_subcommand_from oauth" -a "status list revoke rotate"
+complete -c codeview -n "__fish_seen_subcommand_from oauth; and __fish_seen_subcommand_from revoke rotate" -a "claude chatgpt gemini"
 `;
 
 export function getCompletionScript(shell: CompletionShell): string {
