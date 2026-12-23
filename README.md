@@ -1,6 +1,9 @@
 # Codeview
+[![M8ven Score](https://m8ven.ai/badge/mcp/ch-arslanahmad/codeview)](https://m8ven.ai/mcp/ch-arslanahmad/codeview?s=readme)
 
 A local MCP server that gives AI clients bounded, read-only access to one selected project directory.
+
+
 
 ## The problem
 
