@@ -83,7 +83,8 @@ codeview uninstall
 ```
 
 Notes:
-- `doctor` reports setup checks; `status` includes local server/Funnel runtime state.
+- `doctor` reports setup checks; `status` includes local server/Funnel runtime state (`Tunnel Orphaned` when Funnel is on without a server).
+- `server start` and `server stop` manage the HTTP server and Tailscale Funnel together; `server stop` also clears an orphaned Codeview Funnel.
 - Human-readable output is default; `--json` emits a stable `{schema, command, status, data}` envelope.
 - Do not pass secrets as CLI args. Initial OAuth credentials are stored in a private file under the OS app-config directory.
 
