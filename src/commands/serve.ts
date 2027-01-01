@@ -37,7 +37,12 @@ export async function runServe(
     }
     server.setPublicUrl(tunnelUrl);
     const mcpTunnelUrl = `${tunnelUrl}/mcp`;
-    writeServerState({ pid: process.pid, localUrl: server.url, tunnelUrl: mcpTunnelUrl });
+    writeServerState({
+      pid: process.pid,
+      localUrl: server.url,
+      tunnelUrl: mcpTunnelUrl,
+      projectRoot: server.projectRoot,
+    });
     return {
       ok: true,
       url: server.url,

@@ -8,6 +8,7 @@ type ServerState = {
   pid: number;
   localUrl: string;
   tunnelUrl: string;
+  projectRoot?: string;
 };
 
 function statePath(): string {
@@ -20,7 +21,8 @@ function readState(): ServerState | null {
     if (
       Number.isInteger(state.pid) &&
       typeof state.localUrl === "string" &&
-      typeof state.tunnelUrl === "string"
+      typeof state.tunnelUrl === "string" &&
+      (state.projectRoot === undefined || typeof state.projectRoot === "string")
     ) {
       return state as ServerState;
     }
@@ -176,15 +178,22 @@ export async function startDetachedServer(
 ): Promise<ServerCommandResult> {
   const existing = readState();
   if (existing && processIsRunning(existing.pid)) {
-    return {
-      ok: true,
-      alreadyRunning: true,
-      message: `Codeview server is already running (PID ${existing.pid}); keeping it running.`,
-      pid: existing.pid,
-      localUrl: existing.localUrl,
-      tunnelUrl: existing.tunnelUrl,
-      credentialsPath: path.join(getConfigDir(), "oauth-credentials.json"),
-    };
+    const configuredRoot = loadConfig()?.projectRoot;
+    if (configuredRoot && existing.projectRoot === configuredRoot) {
+      return {
+        ok: true,
+        alreadyRunning: true,
+        message: `Codeview server is already running (PID ${existing.pid}); keeping it running.`,
+        pid: existing.pid,
+        localUrl: existing.localUrl,
+        tunnelUrl: existing.tunnelUrl,
+        credentialsPath: path.join(getConfigDir(), "oauth-credentials.json"),
+      };
+    }
+    const stopped = await stopServer();
+    if (!stopped.ok) {
+      return { ok: false, message: `Cannot switch project root: ${stopped.message}` };
+    }
   }
   clearServerState();
 

@@ -339,6 +339,7 @@ async function sendChatGptToolAuthError(
 export async function startServer(options: ServeOptions = {}): Promise<{
   url: string;
   credentialsPath: string;
+  projectRoot: string;
   close: () => Promise<void>;
   setPublicUrl: (url: string) => void;
 }> {
@@ -410,7 +411,14 @@ export async function startServer(options: ServeOptions = {}): Promise<{
       return;
     }
 
-    const server = createCodeviewMcpServer(config.projectRoot);
+    const currentConfig = loadConfig();
+    if (!currentConfig) {
+      res.statusCode = 503;
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ error: "No project folder is currently configured." }));
+      return;
+    }
+    const server = createCodeviewMcpServer(currentConfig.projectRoot);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined as unknown as () => string,
       enableJsonResponse: true,
@@ -496,6 +504,7 @@ export async function startServer(options: ServeOptions = {}): Promise<{
   return {
     url,
     credentialsPath: authBootstrap.credentialsPath,
+    projectRoot: config.projectRoot,
     setPublicUrl: (input) => {
       const parsed = new URL(input);
       if (
