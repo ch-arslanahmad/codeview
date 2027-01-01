@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { hashToken, randomToken, safeEqual, verifyPassword, verifyPkce } from "./core.js";
 import { getAuthDatabase } from "./storage.js";
@@ -59,6 +60,8 @@ function escapeHtml(value: string): string {
   });
 }
 
+const consentTemplate = readFileSync(new URL("./oauth.html", import.meta.url), "utf8");
+
 function sendConsent(
   res: ServerResponse,
   clientName: string,
@@ -66,12 +69,19 @@ function sendConsent(
   resourceUrl: string,
   error?: string,
 ): void {
-  const safeClient = escapeHtml(clientName);
-  const safeRedirect = escapeHtml(new URL(auth.redirectUri).host);
-  const safeScope = escapeHtml(auth.scope);
-  const authorizeUrl = new URL("/oauth/authorize", resourceUrl).toString();
   const authorizeOrigin = new URL(resourceUrl).origin;
-  const errorBlock = error ? `<p class="error">${escapeHtml(error)}</p>` : "";
+  const fields: Record<string, string> = {
+    client: clientName,
+    redirectHost: new URL(auth.redirectUri).host,
+    authorizeUrl: new URL("/oauth/authorize", resourceUrl).toString(),
+    clientId: auth.clientId,
+    redirectUri: auth.redirectUri,
+    state: auth.state,
+    challenge: auth.challenge,
+    scope: auth.scope,
+    resource: auth.resource,
+    error: error ?? "",
+  };
   res.statusCode = 200;
   res.setHeader("content-type", "text/html; charset=utf-8");
   res.setHeader("cache-control", "no-store");
@@ -79,28 +89,7 @@ function sendConsent(
     "content-security-policy",
     `default-src 'none'; style-src 'unsafe-inline'; form-action ${authorizeOrigin} https:; frame-ancestors 'none'`,
   );
-  res.end(`<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Authorize Codeview</title>
-<style>body{font:16px system-ui;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#202124}label,input,button{display:block;width:100%;box-sizing:border-box;margin:.7rem 0}input,button{padding:.7rem}button{cursor:pointer}.error{color:#b00020}</style>
-<h1>Authorize Codeview</h1>
-<p><strong>${safeClient}</strong> requests read-only access to this Codeview project.</p>
-<p>Redirect destination: <code>${safeRedirect}</code></p>
-<p>Requested permissions: <code>${safeScope}</code></p>
-${errorBlock}
-<form method="post" action="${escapeHtml(authorizeUrl)}">
-  <input type="hidden" name="client_id" value="${escapeHtml(auth.clientId)}">
-  <input type="hidden" name="redirect_uri" value="${escapeHtml(auth.redirectUri)}">
-  <input type="hidden" name="response_type" value="code">
-  <input type="hidden" name="state" value="${escapeHtml(auth.state)}">
-  <input type="hidden" name="code_challenge" value="${escapeHtml(auth.challenge)}">
-  <input type="hidden" name="code_challenge_method" value="S256">
-  <input type="hidden" name="scope" value="${escapeHtml(auth.scope)}">
-  <input type="hidden" name="resource" value="${escapeHtml(auth.resource)}">
-  <label for="password">Owner password</label>
-  <input id="password" name="password" type="password" autocomplete="current-password" required>
-  <button type="submit">Approve and connect</button>
-</form></html>`);
+  res.end(consentTemplate.replace(/{{(\w+)}}/g, (_, key: string) => escapeHtml(fields[key] ?? "")));
 }
 
 async function readForm(req: IncomingMessage): Promise<URLSearchParams> {

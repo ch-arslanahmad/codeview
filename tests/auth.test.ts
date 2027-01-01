@@ -105,6 +105,11 @@ async function authorize(
   const page = await fetch(`${baseUrl}/oauth/authorize?${params}`);
   assert.equal(page.status, 200);
   const html = await page.text();
+  assert.match(html, /If you switch folders/);
+  assert.doesNotMatch(html, /{{\w+}}/);
+  for (const [name, value] of params) {
+    assert.ok(html.includes(`name="${name}" value="${value}"`), `Missing consent field: ${name}`);
+  }
   assert.match(html, new RegExp(`action="${baseUrl}/oauth/authorize"`));
   assert.ok(
     page.headers.get("content-security-policy")?.includes(`form-action ${new URL(baseUrl).origin}`),

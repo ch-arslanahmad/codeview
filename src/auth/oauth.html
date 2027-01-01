@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Authorize Codeview</title>
+    <style>
+      body {
+        font: 16px system-ui;
+        max-width: 32rem;
+        margin: 4rem auto;
+        padding: 0 1rem;
+        color: #202124;
+      }
+      label,
+      input,
+      button {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        margin: 0.7rem 0;
+      }
+      input,
+      button {
+        padding: 0.7rem;
+      }
+      button {
+        cursor: pointer;
+      }
+      .error:empty {
+        display: none;
+      }
+      .error {
+        color: #b00020;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Authorize Codeview</h1>
+    <p><strong>{{client}}</strong> requests read-only access to the folder selected in Codeview.</p>
+    <p>
+      If you switch folders, this client can read the new folder while its access remains valid.
+    </p>
+    <p>Redirect destination: <code>{{redirectHost}}</code></p>
+    <p>Requested permissions: <code>{{scope}}</code></p>
+    <p class="error" role="alert">{{error}}</p>
+    <form method="post" action="{{authorizeUrl}}">
+      <input type="hidden" name="client_id" value="{{clientId}}" />
+      <input type="hidden" name="redirect_uri" value="{{redirectUri}}" />
+      <input type="hidden" name="response_type" value="code" />
+      <input type="hidden" name="state" value="{{state}}" />
+      <input type="hidden" name="code_challenge" value="{{challenge}}" />
+      <input type="hidden" name="code_challenge_method" value="S256" />
+      <input type="hidden" name="scope" value="{{scope}}" />
+      <input type="hidden" name="resource" value="{{resource}}" />
+      <label for="password">Owner password</label>
+      <input
+        id="password"
+        name="password"
+        type="password"
+        autocomplete="current-password"
+        required
+      />
+      <button type="submit">Approve and connect</button>
+    </form>
+  </body>
+</html>
