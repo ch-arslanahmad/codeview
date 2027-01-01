@@ -12,7 +12,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && node -e \"require('node:fs').copyFileSync('src/auth/oauth.html', 'dist/auth/oauth.html')\"",
+    "build": "tsc -p tsconfig.build.json && node -e \"for (const file of ['oauth.html','oauth.css','zukunft.css','logo.png','chatgpt.png','claude.png','gemini.png']) require('node:fs').copyFileSync('src/auth/'+file, 'dist/auth/'+file)\"",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint .",
     "format": "prettier --check .",
@@ -30,6 +30,9 @@
     "typescript-eslint": "^8.76.0"
   },
   "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "6.0.3",
+    "@fontsource-variable/inter": "6.0.2",
+    "@fontsource-variable/jetbrains-mono": "6.0.2",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "argon2": "^0.45.3",
     "better-sqlite3": "^12.11.1",

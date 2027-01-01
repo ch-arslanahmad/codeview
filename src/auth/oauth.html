@@ -1,67 +1,132 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-palette="nordic" data-title="sans" data-button-style="plain">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width" />
-    <title>Authorize Codeview</title>
-    <style>
-      body {
-        font: 16px system-ui;
-        max-width: 32rem;
-        margin: 4rem auto;
-        padding: 0 1rem;
-        color: #202124;
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <script nonce="{{nonce}}">
+      const preference = window.matchMedia("(prefers-color-scheme: dark)");
+      let theme;
+      try {
+        theme = sessionStorage.getItem("codeview-theme");
+      } catch {
+        // Storage can be blocked in an embedded browser.
       }
-      label,
-      input,
-      button {
-        display: block;
-        width: 100%;
-        box-sizing: border-box;
-        margin: 0.7rem 0;
+      function syncTheme() {
+        const dark = theme ? theme === "dark" : preference.matches;
+        document.documentElement.classList.toggle("dark", dark);
+        const toggle = document.getElementById("theme");
+        if (toggle) {
+          toggle.title = dark ? "Switch to light mode" : "Switch to dark mode";
+          toggle.setAttribute("aria-label", toggle.title);
+        }
       }
-      input,
-      button {
-        padding: 0.7rem;
-      }
-      button {
-        cursor: pointer;
-      }
-      .error:empty {
-        display: none;
-      }
-      .error {
-        color: #b00020;
-      }
-    </style>
+      syncTheme();
+      preference.addEventListener("change", syncTheme);
+    </script>
+    <title>Authorize {{client}} · CodeView</title>
+    <link rel="icon" href="./logo.png" />
+    <link rel="stylesheet" href="./zukunft.css" />
+    <link rel="stylesheet" href="./oauth.css" />
   </head>
   <body>
-    <h1>Authorize Codeview</h1>
-    <p><strong>{{client}}</strong> requests read-only access to the folder selected in Codeview.</p>
-    <p>
-      If you switch folders, this client can read the new folder while its access remains valid.
-    </p>
-    <p>Redirect destination: <code>{{redirectHost}}</code></p>
-    <p>Requested permissions: <code>{{scope}}</code></p>
-    <p class="error" role="alert">{{error}}</p>
-    <form method="post" action="{{authorizeUrl}}">
-      <input type="hidden" name="client_id" value="{{clientId}}" />
-      <input type="hidden" name="redirect_uri" value="{{redirectUri}}" />
-      <input type="hidden" name="response_type" value="code" />
-      <input type="hidden" name="state" value="{{state}}" />
-      <input type="hidden" name="code_challenge" value="{{challenge}}" />
-      <input type="hidden" name="code_challenge_method" value="S256" />
-      <input type="hidden" name="scope" value="{{scope}}" />
-      <input type="hidden" name="resource" value="{{resource}}" />
-      <label for="password">Owner password</label>
-      <input
-        id="password"
-        name="password"
-        type="password"
-        autocomplete="current-password"
-        required
-      />
-      <button type="submit">Approve and connect</button>
-    </form>
+    <main>
+      <button id="theme" type="button" data-slot="button" hidden>
+        <svg class="sun" aria-hidden="true" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+        </svg>
+        <svg class="moon" aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M20.5 14.2A9 9 0 0 1 9.8 3.5a9 9 0 1 0 10.7 10.7Z" />
+        </svg>
+      </button>
+      <header>
+        <img src="./logo.png" alt="CodeView" width="1096" height="845" />
+        <h1>
+          Authorize
+          <span><img src="./{{clientId}}.png" alt="" width="64" height="64" />{{client}}</span>
+        </h1>
+        <p>{{client}} wants to connect to your CodeView owner account.</p>
+      </header>
+      <section aria-labelledby="permissions">
+        <h2 id="permissions">Requested permissions</h2>
+        <ul>
+          <li>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path
+                d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18"
+              />
+            </svg>
+            <strong>Read-only access</strong>
+          </li>
+          <li data-offline="{{offline}}">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+            <strong>Stay connected</strong>
+          </li>
+        </ul>
+      </section>
+      <form method="post" action="{{authorizeUrl}}">
+        <input type="hidden" name="client_id" value="{{clientId}}" />
+        <input type="hidden" name="redirect_uri" value="{{redirectUri}}" />
+        <input type="hidden" name="response_type" value="code" />
+        <input type="hidden" name="state" value="{{state}}" />
+        <input type="hidden" name="code_challenge" value="{{challenge}}" />
+        <input type="hidden" name="code_challenge_method" value="S256" />
+        <input type="hidden" name="scope" value="{{scope}}" />
+        <input type="hidden" name="resource" value="{{resource}}" />
+
+        <label for="password">Owner password</label>
+        <input
+          data-slot="input"
+          id="password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          required
+          aria-invalid="{{invalid}}"
+          aria-describedby="error"
+        />
+        <p class="error" id="error" role="alert">{{error}}</p>
+        <div class="actions">
+          <a data-slot="button" class="bg-secondary h-9" href="{{cancelUrl}}">Cancel</a>
+          <button data-slot="button" class="bg-primary h-9" type="submit">Authorize</button>
+        </div>
+      </form>
+      <footer>Return to <code>{{redirectHost}}</code></footer>
+    </main>
+    <script nonce="{{nonce}}">
+      const toggle = document.getElementById("theme");
+      syncTheme();
+      toggle.hidden = false;
+      toggle.addEventListener("click", () => {
+        theme = document.documentElement.classList.contains("dark") ? "light" : "dark";
+        syncTheme();
+        try {
+          sessionStorage.setItem("codeview-theme", theme);
+        } catch {
+          // The selection still applies to this page.
+        }
+      });
+
+      const form = document.querySelector("form");
+      const submit = form.querySelector("button");
+      const cancel = form.querySelector("a");
+      form.addEventListener("submit", (event) => {
+        if (submit.disabled) return event.preventDefault();
+        submit.disabled = true;
+        submit.setAttribute("aria-busy", "true");
+        submit.textContent = "Authorizing…";
+        cancel.inert = true;
+      });
+      window.addEventListener("pageshow", () => {
+        submit.disabled = false;
+        submit.removeAttribute("aria-busy");
+        submit.textContent = "Authorize";
+        cancel.inert = false;
+      });
+    </script>
   </body>
 </html>

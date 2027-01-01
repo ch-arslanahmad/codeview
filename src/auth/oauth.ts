@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { hashToken, randomToken, safeEqual, verifyPassword, verifyPkce } from "./core.js";
 import { getAuthDatabase } from "./storage.js";
@@ -62,6 +63,22 @@ function escapeHtml(value: string): string {
 
 const consentTemplate = readFileSync(new URL("./oauth.html", import.meta.url), "utf8");
 
+// Only these public files may be served alongside the consent form.
+const consentAssets = new Map<string, [string, URL]>([
+  ["/oauth/logo.png", ["image/png", new URL("./logo.png", import.meta.url)]],
+  ["/oauth/oauth.css", ["text/css", new URL("./oauth.css", import.meta.url)]],
+  ["/oauth/zukunft.css", ["text/css", new URL("./zukunft.css", import.meta.url)]],
+]);
+for (const id of ["chatgpt", "claude", "gemini"]) {
+  consentAssets.set(`/oauth/${id}.png`, ["image/png", new URL(`./${id}.png`, import.meta.url)]);
+}
+for (const font of ["inter", "bricolage-grotesque", "jetbrains-mono"]) {
+  const file = import.meta.resolve(
+    `@fontsource-variable/${font}/files/${font}-latin-wght-normal.woff2`,
+  );
+  consentAssets.set(`/oauth/${font}.woff2`, ["font/woff2", new URL(file)]);
+}
+
 function sendConsent(
   res: ServerResponse,
   clientName: string,
@@ -70,7 +87,16 @@ function sendConsent(
   error?: string,
 ): void {
   const authorizeOrigin = new URL(resourceUrl).origin;
+  const cancel = new URL(auth.redirectUri);
+  cancel.searchParams.set("error", "access_denied");
+  cancel.searchParams.set("state", auth.state);
+  cancel.searchParams.set("iss", authorizeOrigin);
+  const nonce = randomToken();
   const fields: Record<string, string> = {
+    nonce,
+    cancelUrl: cancel.toString(),
+    offline: String(auth.scope.split(" ").includes(OFFLINE_SCOPE)),
+    invalid: String(Boolean(error)),
     client: clientName,
     redirectHost: new URL(auth.redirectUri).host,
     authorizeUrl: new URL("/oauth/authorize", resourceUrl).toString(),
@@ -87,8 +113,9 @@ function sendConsent(
   res.setHeader("cache-control", "no-store");
   res.setHeader(
     "content-security-policy",
-    `default-src 'none'; style-src 'unsafe-inline'; form-action ${authorizeOrigin} https:; frame-ancestors 'none'`,
+    `default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action ${authorizeOrigin} https:; frame-ancestors 'none'`,
   );
+  res.setHeader("referrer-policy", "no-referrer");
   res.end(consentTemplate.replace(/{{(\w+)}}/g, (_, key: string) => escapeHtml(fields[key] ?? "")));
 }
 
@@ -548,6 +575,14 @@ export async function handleOAuthRequest(
   baseUrl: string,
 ): Promise<boolean> {
   const resourceUrl = `${baseUrl}/mcp`;
+
+  const asset = consentAssets.get(url.pathname);
+  if (req.method === "GET" && asset) {
+    res.setHeader("content-type", asset[0]);
+    res.setHeader("x-content-type-options", "nosniff");
+    res.end(await readFile(asset[1]));
+    return true;
+  }
 
   if (req.method === "GET" && url.pathname === "/.well-known/oauth-authorization-server") {
     sendMetadata(res, metadata(baseUrl));

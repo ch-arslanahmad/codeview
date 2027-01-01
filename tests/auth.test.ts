@@ -105,7 +105,18 @@ async function authorize(
   const page = await fetch(`${baseUrl}/oauth/authorize?${params}`);
   assert.equal(page.status, 200);
   const html = await page.text();
-  assert.match(html, /If you switch folders/);
+  assert.ok(html.includes(`src="./${clientId}.png"`));
+  assert.match(html, /Read-only access/);
+  assert.match(html, /data-offline="true"/);
+  assert.equal(page.headers.get("referrer-policy"), "no-referrer");
+  const cancelHref = html.match(/href="([^"]+)">Cancel<\/a>/)?.[1];
+  assert.ok(cancelHref);
+  const denial = new URL(cancelHref.replaceAll("&amp;", "&"));
+  assert.equal(denial.origin + denial.pathname, redirectUri);
+  assert.equal(denial.searchParams.get("error"), "access_denied");
+  assert.equal(denial.searchParams.get("state"), params.get("state"));
+  assert.equal(denial.searchParams.get("iss"), baseUrl);
+  assert.equal(denial.searchParams.has("code"), false);
   assert.doesNotMatch(html, /{{\w+}}/);
   for (const [name, value] of params) {
     assert.ok(html.includes(`name="${name}" value="${value}"`), `Missing consent field: ${name}`);
@@ -205,6 +216,33 @@ test("OAuth discovery and MCP rejection are available before any tool execution"
     const metadata = (await authorizationMetadata.json()) as Record<string, unknown>;
     assert.deepEqual(metadata.code_challenge_methods_supported, ["S256"]);
     assert.deepEqual(metadata.grant_types_supported, ["authorization_code", "refresh_token"]);
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test("only the consent page's public assets are served from the auth directory", async () => {
+  const ctx = await startIsolatedServer();
+  try {
+    for (const [file, type] of Object.entries({
+      "logo.png": "image/png",
+      "chatgpt.png": "image/png",
+      "claude.png": "image/png",
+      "gemini.png": "image/png",
+      "oauth.css": "text/css",
+      "zukunft.css": "text/css",
+      "inter.woff2": "font/woff2",
+      "bricolage-grotesque.woff2": "font/woff2",
+      "jetbrains-mono.woff2": "font/woff2",
+    })) {
+      const response = await fetch(new URL("/oauth/" + file, ctx.server.url));
+      assert.equal(response.status, 200, file);
+      assert.equal(response.headers.get("content-type"), type);
+      assert.ok((await response.arrayBuffer()).byteLength > 0);
+    }
+    for (const file of ["oauth.html", "oauth.ts", "oauth-credentials.json", "auth.sqlite"]) {
+      assert.equal((await fetch(new URL("/oauth/" + file, ctx.server.url))).status, 404);
+    }
   } finally {
     await ctx.cleanup();
   }
@@ -407,7 +445,8 @@ test("redirect URI, resource, PKCE, expiry, and scope failures are rejected", as
       scope: "codeview:read",
       resource: ctx.server.url,
     }).toString();
-    await fetch(wrongPasswordAuthorizeUrl);
+    const readOnly = await fetch(wrongPasswordAuthorizeUrl);
+    assert.match(await readOnly.text(), /data-offline="false"/);
     const consentFields = Object.fromEntries(wrongPasswordAuthorizeUrl.searchParams);
     const badPassword = await fetch(`${baseUrl}/oauth/authorize`, {
       method: "POST",
@@ -415,7 +454,10 @@ test("redirect URI, resource, PKCE, expiry, and scope failures are rejected", as
       body: new URLSearchParams({ ...consentFields, password: "incorrect-password" }),
     });
     assert.equal(badPassword.status, 200);
-    assert.match(await badPassword.text(), /incorrect/);
+    const retry = await badPassword.text();
+    assert.match(retry, /incorrect/);
+    assert.match(retry, /aria-invalid="true"/);
+    assert.ok(!retry.includes("incorrect-password"));
 
     const consented = await fetch(`${baseUrl}/oauth/authorize`, {
       method: "POST",

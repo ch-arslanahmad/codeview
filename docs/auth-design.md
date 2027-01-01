@@ -44,6 +44,15 @@ TypeScript/Node server; it does not port the Python implementation.
   parameters with the password. The POST independently validates those
   parameters before issuing a code, so it does not depend on browser cookies or
   server-side consent-session state. Login attempts are rate-limited.
+- Cancel returns `access_denied`, the original state and the issuer to the
+  validated callback. It never submits the password or issues a code.
+- The native consent form uses [Zukunft's shared stylesheet](https://github.com/ch-arslanahmad/zukunft/blob/2dee310a24b2a5c40aa30007b98437e5ee9b65e9/src/zukunft.css)
+  unchanged with Plain buttons. Nordic Light and Dark follow the browser’s
+  color preference until the owner selects a mode for the tab. The deeper charcoal
+  canvas and page layout live in `src/auth/oauth.css`.
+  The server exposes only the listed consent assets under `/oauth/`, including
+  locally hosted fonts and the three client favicons used by Pods. A nonce permits the theme and pending-state scripts. Approval
+  and cancellation both work without JavaScript.
 - Publish OAuth authorization-server metadata and protected-resource metadata.
   Include the OAuth discovery endpoints required by the supported clients.
 - Implement authorization, token exchange, refresh, and RFC 7009 revocation
