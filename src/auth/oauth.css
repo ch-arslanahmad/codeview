@@ -1,0 +1,268 @@
+/* zukunft.css is the unmodified shared stylesheet from ch-arslanahmad/zukunft
+   src/zukunft.css at 2dee310a24b2a5c40aa30007b98437e5ee9b65e9. */
+@font-face {
+  font-family: "Inter Variable";
+  src: url("./inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Bricolage Grotesque Variable";
+  src: url("./bricolage-grotesque.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  src: url("./jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+* {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+}
+body {
+  --u: var(--z-space-unit);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: var(--z-control-size);
+  line-height: var(--z-control-leading);
+  display: grid;
+  justify-items: center;
+  min-height: 100svh;
+  padding: calc(8 * var(--u)) calc(4 * var(--u));
+}
+main {
+  position: relative;
+  margin-block: auto;
+  width: min(100%, 30rem);
+  min-width: 0;
+  background: var(--card);
+  border-radius: calc(3 * var(--radius));
+  padding: calc(9 * var(--u));
+  box-shadow: var(--z-shadow-sm);
+}
+header,
+footer {
+  text-align: center;
+}
+header > img {
+  display: block;
+  width: calc(16 * var(--u));
+  height: auto;
+  margin: 0 auto calc(4 * var(--u));
+}
+h1 span {
+  white-space: nowrap;
+}
+h1 img {
+  width: 0.8em;
+  height: auto;
+  vertical-align: -0.07em;
+  margin-right: calc(2 * var(--u));
+  border-radius: var(--radius);
+}
+h1 {
+  font-size: var(--z-title-size);
+  line-height: var(--z-title-leading);
+  letter-spacing: -0.035em;
+  font-weight: 650;
+}
+p,
+footer {
+  color: var(--muted-foreground);
+}
+header p {
+  margin-top: calc(2 * var(--u));
+  text-wrap: balance;
+}
+section,
+form {
+  margin-top: calc(7 * var(--u));
+}
+h2,
+label {
+  font: 600 var(--z-control-size) / var(--z-control-leading) var(--z-font-body);
+}
+ul {
+  display: grid;
+  list-style: none;
+  gap: calc(4 * var(--u));
+  background: var(--sidebar);
+  border-radius: calc(2 * var(--radius));
+  padding: calc(4 * var(--u));
+  margin-top: calc(3 * var(--u));
+}
+li {
+  display: flex;
+  gap: calc(3 * var(--u));
+}
+li[data-offline="false"],
+.error:empty {
+  display: none;
+}
+svg {
+  width: var(--z-control-leading);
+  height: var(--z-control-leading);
+  flex: none;
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+strong {
+  font-weight: 600;
+}
+input {
+  display: block;
+  width: 100%;
+  padding: 0 calc(4 * var(--u));
+  margin-top: calc(2 * var(--u));
+  font: inherit;
+  font-size: var(--z-body-size);
+  color: inherit;
+  border: 1px solid var(--input);
+  border-radius: calc(3 * var(--radius));
+}
+input[aria-invalid="true"] {
+  border-color: var(--destructive);
+}
+.error {
+  color: var(--destructive-ink);
+  margin-top: calc(2 * var(--u));
+}
+.actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(3 * var(--u));
+  margin-top: calc(6 * var(--u));
+}
+[data-slot="button"] {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: calc(4 * var(--radius));
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+}
+@layer base {
+  .bg-primary {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+  }
+  .bg-secondary {
+    background-color: var(--secondary);
+    color: var(--secondary-foreground);
+  }
+}
+button[aria-busy="true"] {
+  cursor: progress;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+footer {
+  font-size: var(--z-label-size);
+  line-height: var(--z-label-leading);
+  margin-top: calc(5 * var(--u));
+  overflow-wrap: anywhere;
+}
+code {
+  color: var(--foreground);
+}
+@media (max-width: 32rem) {
+  body {
+    background: var(--card);
+    padding: calc(6 * var(--u));
+  }
+  main {
+    padding: 0;
+    box-shadow: none;
+  }
+  h1 {
+    font-size: clamp(1.5rem, 8vw, calc(7 * var(--u)));
+    line-height: var(--z-control-sm);
+  }
+}
+@media (max-width: 21rem) {
+  .actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dark body {
+  background: color-mix(in srgb, var(--background) 65%, black);
+}
+#theme {
+  position: absolute;
+  top: calc(5 * var(--u));
+  right: calc(5 * var(--u));
+  width: var(--z-control-md);
+  height: var(--z-control-md);
+  background-color: transparent;
+  color: var(--muted-foreground);
+  padding: 0;
+}
+#theme svg {
+  stroke: currentColor;
+}
+#theme:hover {
+  background-color: var(--sidebar);
+  color: var(--foreground);
+}
+#theme[hidden],
+.dark .moon,
+html:not(.dark) .sun {
+  display: none;
+}
+@media (max-width: 32rem) {
+  .dark body {
+    padding: calc(3 * var(--u));
+  }
+  .dark main {
+    padding: calc(6 * var(--u)) calc(4 * var(--u));
+  }
+  .dark #theme {
+    top: calc(3 * var(--u));
+    right: calc(3 * var(--u));
+  }
+  #theme {
+    top: 0;
+    right: 0;
+  }
+}
+
+/* Compact the card on shorter desktops without shrinking type or tap targets. */
+@media (min-width: 32.01rem) and (max-height: 46rem) {
+  body {
+    padding-block: calc(2 * var(--u));
+  }
+  main {
+    padding-block: clamp(1rem, 12svh - 3.25rem, 2.25rem);
+  }
+  section,
+  form,
+  .actions,
+  footer {
+    margin-top: clamp(0.75rem, 10svh - 3rem, 1.5rem);
+  }
+  header > img {
+    width: calc(12 * var(--u));
+    margin-bottom: calc(2 * var(--u));
+  }
+  ul {
+    gap: calc(3 * var(--u));
+    padding-block: calc(3 * var(--u));
+    margin-top: calc(2 * var(--u));
+  }
+}

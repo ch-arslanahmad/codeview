@@ -2,9 +2,9 @@ import http from "node:http";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import * as z from "zod/v4";
-import { loadConfig } from "../config.js";
-import { getConfig } from "../tools/config.js";
+import { loadConfig, type CodeviewConfig } from "../config.js";
 import { buildTree } from "../tools/tree.js";
 import { listDir, formatListDir } from "../tools/list-dir.js";
 import { findFiles, formatFindFiles } from "../tools/find-files.js";
@@ -16,6 +16,9 @@ import { heading, formatHeading } from "../tools/heading.js";
 import { PathAccessError } from "../security/path.js";
 import { IgnoreCheckError } from "../security/ignore.js";
 import { redactText } from "../security/redact.js";
+import { ensureAuthBootstrap } from "../auth/bootstrap.js";
+import { allowMcpRequest, handleOAuthRequest, verifyAccessToken } from "../auth/oauth.js";
+import { closeAuthDatabase } from "../auth/storage.js";
 
 export type ServeOptions = {
   host?: string;
@@ -37,10 +40,9 @@ function errorText(err: unknown): string {
   return String(err);
 }
 
-export function createCodeviewMcpServer(projectRoot: string): McpServer {
+export function createCodeviewMcpServer({ projectRoot, port }: CodeviewConfig): McpServer {
   const server = new McpServer({ name: "codeview", version: "0.0.0" });
   const projectName = path.basename(projectRoot);
-
   server.registerTool(
     "ping",
     {
@@ -248,31 +250,102 @@ export function createCodeviewMcpServer(projectRoot: string): McpServer {
       description: `Return safe project configuration: project name (${projectName}) and server port. The machine's absolute path is not exposed.`,
       inputSchema: z.object({}),
     },
-    async () => {
-      try {
-        const config = getConfig();
-        return textResult(`projectName: ${config.projectName}\nport: ${config.port}`);
-      } catch (err) {
-        return textResult(errorText(err), true);
-      }
-    },
+    async () => textResult(`projectName: ${projectName}\nport: ${port}`),
   );
 
   return server;
 }
 
-export async function startServer(
-  options: ServeOptions = {},
-): Promise<{ url: string; close: () => Promise<void> }> {
+export async function startStdioServer(): Promise<void> {
+  const config = loadConfig();
+  if (!config) {
+    throw new Error("No project folder configured. Run `codeview init <project-path>` first.");
+  }
+  const server = createCodeviewMcpServer(config);
+  await server.connect(new StdioServerTransport());
+}
+
+async function sendChatGptToolAuthError(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  metadataUrl: string,
+  error: "invalid_token" | "insufficient_scope",
+): Promise<boolean> {
+  if (req.method !== "POST" || !/chatgpt|openai/i.test(req.headers["user-agent"] ?? ""))
+    return false;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += data.length;
+    if (size > 1024 * 1024) return false;
+    chunks.push(data);
+  }
+  let message: { id?: unknown; method?: unknown };
+  try {
+    message = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+      id?: unknown;
+      method?: unknown;
+    };
+  } catch {
+    return false;
+  }
+  if (message.method !== "tools/call" || message.id === undefined) return false;
+  const description =
+    error === "invalid_token"
+      ? "Authentication is required for this request."
+      : "The access token does not include the required read scope.";
+  const challenge =
+    `Bearer error="${error}", error_description="${description}", ` +
+    `resource_metadata="${metadataUrl}", scope="codeview:read"`;
+  res.statusCode = 200;
+  res.setHeader("cache-control", "no-store");
+  res.setHeader("content-type", "application/json; charset=utf-8");
+  res.end(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: message.id,
+      result: {
+        content: [{ type: "text", text: description }],
+        isError: true,
+        _meta: { "mcp/www_authenticate": [challenge] },
+      },
+    }),
+  );
+  return true;
+}
+
+export async function startServer(options: ServeOptions = {}): Promise<{
+  url: string;
+  credentialsPath: string;
+  projectRoot: string;
+  close: () => Promise<void>;
+  setPublicUrl: (url: string) => void;
+}> {
   const config = loadConfig();
   if (!config) {
     throw new Error("No project folder configured. Run `codeview init <project-path>` first.");
   }
   const host = options.host ?? "127.0.0.1";
+  if (host !== "127.0.0.1" && host !== "::1" && host !== "localhost") {
+    throw new Error("Codeview only binds to loopback addresses.");
+  }
   const port = options.port ?? config.port ?? 17860;
+  const authBootstrap = await ensureAuthBootstrap();
+  let publicBaseUrl: string;
 
   const httpServer = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", `http://${req.headers.host ?? `${host}:${port}`}`);
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const baseUrl = publicBaseUrl;
+    try {
+      if (await handleOAuthRequest(req, res, url, baseUrl)) return;
+    } catch {
+      res.statusCode = 500;
+      res.setHeader("content-type", "application/json");
+      res.setHeader("cache-control", "no-store");
+      res.end(JSON.stringify({ error: "server_error" }));
+      return;
+    }
     if (url.pathname !== "/mcp") {
       res.statusCode = 404;
       res.setHeader("content-type", "application/json");
@@ -280,7 +353,57 @@ export async function startServer(
       return;
     }
 
-    const server = createCodeviewMcpServer(config.projectRoot);
+    const authHeader = req.headers.authorization;
+    const bearer = authHeader?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1];
+    const auth = bearer ? verifyAccessToken(bearer) : undefined;
+    const metadataUrl = `${baseUrl}/.well-known/oauth-protected-resource`;
+    if (!auth || auth.issuer !== baseUrl || auth.resource !== `${baseUrl}/mcp`) {
+      if (await sendChatGptToolAuthError(req, res, metadataUrl, "invalid_token")) return;
+      res.statusCode = 401;
+      res.setHeader(
+        "www-authenticate",
+        `Bearer resource_metadata="${metadataUrl}", scope="codeview:read"`,
+      );
+      res.setHeader("cache-control", "no-store");
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
+    if (!auth.scopes.includes("codeview:read")) {
+      if (await sendChatGptToolAuthError(req, res, metadataUrl, "insufficient_scope")) return;
+      res.statusCode = 403;
+      res.setHeader(
+        "www-authenticate",
+        `Bearer error="insufficient_scope", scope="codeview:read", resource_metadata="${metadataUrl}"`,
+      );
+      res.setHeader("cache-control", "no-store");
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ error: "insufficient_scope" }));
+      return;
+    }
+    if (!allowMcpRequest(auth.clientId)) {
+      res.statusCode = 429;
+      res.setHeader("retry-after", "60");
+      res.setHeader("cache-control", "no-store");
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ error: "rate_limited" }));
+      return;
+    }
+
+    let currentConfig;
+    try {
+      currentConfig = loadConfig();
+    } catch {
+      // A broken config must never fall back to the previous project.
+      currentConfig = null;
+    }
+    if (!currentConfig) {
+      res.statusCode = 503;
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ error: "No project folder is currently configured." }));
+      return;
+    }
+    const server = createCodeviewMcpServer(currentConfig);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined as unknown as () => string,
       enableJsonResponse: true,
@@ -294,6 +417,54 @@ export async function startServer(
     try {
       await server.connect(transport);
       const parsedBody = await parseJsonBody(req);
+      if (
+        parsedBody &&
+        typeof parsedBody === "object" &&
+        "method" in parsedBody &&
+        parsedBody.method === "tools/list"
+      ) {
+        const chunks: Buffer[] = [];
+        let writeHeadArgs: unknown[] | undefined;
+        const originalEnd = res.end.bind(res);
+        const originalWriteHead = res.writeHead.bind(res);
+        res.writeHead = ((...args: unknown[]) => {
+          writeHeadArgs = args;
+          return res;
+        }) as typeof res.writeHead;
+        res.write = ((chunk: string | Uint8Array) => {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          return true;
+        }) as typeof res.write;
+        res.end = ((chunk?: string | Uint8Array, ...args: unknown[]) => {
+          if (chunk !== undefined) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          let output = Buffer.concat(chunks);
+          try {
+            const payload = JSON.parse(output.toString("utf8")) as {
+              result?: { tools?: Array<Record<string, unknown>> };
+            };
+            for (const tool of payload.result?.tools ?? []) {
+              const schemes = [{ type: "oauth2", scopes: ["codeview:read"] }];
+              tool.securitySchemes = schemes;
+              const meta =
+                tool._meta && typeof tool._meta === "object"
+                  ? (tool._meta as Record<string, unknown>)
+                  : {};
+              tool._meta = { ...meta, securitySchemes: schemes };
+            }
+            output = Buffer.from(JSON.stringify(payload));
+            res.removeHeader("content-length");
+            res.setHeader("content-length", output.length);
+          } catch {
+            // Preserve non-JSON transport output unchanged.
+          }
+          const explicitHeaders = writeHeadArgs?.at(-1);
+          if (explicitHeaders && typeof explicitHeaders === "object") {
+            (explicitHeaders as Record<string, string | number>)["content-length"] = output.length;
+          }
+          if (writeHeadArgs) Reflect.apply(originalWriteHead, res, writeHeadArgs);
+          return originalEnd(output, ...(args as never[]));
+        }) as typeof res.end;
+      }
       await transport.handleRequest(req, res, parsedBody);
     } catch (err) {
       if (!res.headersSent) {
@@ -312,14 +483,29 @@ export async function startServer(
 
   const address = httpServer.address();
   const actualPort = typeof address === "object" && address ? address.port : port;
-  const url = `http://${host}:${actualPort}/mcp`;
+  publicBaseUrl = `http://${host === "::1" ? "[::1]" : host}:${actualPort}`;
 
   return {
-    url,
+    url: `${publicBaseUrl}/mcp`,
+    credentialsPath: authBootstrap.credentialsPath,
+    projectRoot: config.projectRoot,
+    setPublicUrl: (input) => {
+      const parsed = new URL(input);
+      if (
+        parsed.protocol !== "https:" ||
+        parsed.username ||
+        parsed.password ||
+        parsed.pathname !== "/"
+      ) {
+        throw new Error("Public Codeview URL must be an HTTPS origin.");
+      }
+      publicBaseUrl = parsed.origin;
+    },
     close: async () => {
       await new Promise<void>((resolve, reject) =>
         httpServer.close((err) => (err ? reject(err) : resolve())),
       );
+      closeAuthDatabase();
     },
   };
 }

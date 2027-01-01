@@ -2,6 +2,11 @@
 
 Codeview exposes a read-only MCP server over HTTP at `/mcp` (Streamable HTTP, JSON responses enabled). Tools are project-scoped: every path is resolved relative to the configured project root.
 
+Every MCP request requires an OAuth bearer token with the `codeview:read`
+scope. Unauthenticated requests receive a `401` bearer challenge and protected
+resource metadata URL. OAuth endpoints and storage boundaries are described in
+`docs/auth-design.md`.
+
 ## Safety and bounds
 
 - **Path safety:** rejects traversal, encoded traversal, absolute/out-of-root paths, NUL bytes, and symlink escapes. Denied names/paths (for example `.git`, `.env*`, key files, common build/dependency dirs) are blocked.

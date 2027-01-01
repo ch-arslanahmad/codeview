@@ -8,3 +8,7 @@ PROMPT.md
 README.md
 features.md
 problems.md
+*.md
+
+# Unmodified upstream theme (see src/auth/oauth.css)
+src/auth/zukunft.css

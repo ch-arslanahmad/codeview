@@ -48,9 +48,14 @@ codeview server start --port 17860     # custom local port
 codeview server stop
 ```
 
-`server start` also starts Tailscale Funnel and prints the public MCP URL. The current server slice is unauthenticated while Funnel is active, so expose only trusted project content and stop it when done.
+`server start` also starts Tailscale Funnel and prints the public MCP URL. The server and Funnel are managed together: `server stop` also clears an orphaned Funnel left behind when a server dies without running its shutdown handler (only when it proxies to Codeview's local port), and `codeview status` reports `Tunnel Orphaned` without a Cloud URL in that state. MCP requests require OAuth bearer tokens. On first startup, Codeview creates OAuth state and a private `oauth-credentials.json` file in its OS app-config directory. The command prints the file path, never its credentials. Keep this file private; it contains the owner password and pre-registered connector client secrets.
 
 Local MCP endpoint (default): `http://127.0.0.1:17860/mcp`
+
+The credentials file is generated when the server first starts. Set
+`CODEVIEW_OWNER_PASSWORD` before that first start to choose the owner password;
+otherwise Codeview generates one. OAuth and storage details are in
+`docs/auth-design.md`.
 
 ## Uninstall local state
 
