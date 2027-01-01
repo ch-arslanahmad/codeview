@@ -18,7 +18,7 @@ _codeview_completions() {
   COMPREPLY=()
   cur="\${COMP_WORDS[COMP_CWORD]}"
   prev="\${COMP_WORDS[COMP_CWORD-1]}"
-  local cmds="init doctor status server serve oauth uninstall completion tip help --help -h --json"
+  local cmds="init doctor status server serve stdio oauth uninstall completion tip help --help -h --json"
   if [[ \${COMP_CWORD} -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "\${cmds}" -- "\${cur}") )
     return 0
@@ -50,9 +50,10 @@ _codeview() {
   cmds=(
     'init:Configure the project folder and add CLI to PATH'
     'doctor:Check local setup'
-    'status:Check local setup (alias of doctor)'
+    'status:Check setup, server and tunnel status'
     'server:Start or stop MCP server and Tailscale Funnel'
     'serve:Start MCP server and Tailscale Funnel (foreground)'
+    'stdio:Serve MCP tools over stdio'
     'oauth:Show status, revoke access, or rotate a client secret'
     'uninstall:Remove CLI symlink and config'
     'completion:Print or install shell completion'
@@ -88,9 +89,10 @@ const FISH = `# codeview fish completion
 complete -c codeview -f
 complete -c codeview -n "__fish_use_subcommand" -a "init" -d "Configure project folder and add CLI to PATH"
 complete -c codeview -n "__fish_use_subcommand" -a "doctor" -d "Check local setup"
-complete -c codeview -n "__fish_use_subcommand" -a "status" -d "Check local setup (alias of doctor)"
+complete -c codeview -n "__fish_use_subcommand" -a "status" -d "Check setup, server and tunnel status"
 complete -c codeview -n "__fish_use_subcommand" -a "server" -d "Start or stop MCP server and Tailscale Funnel"
 complete -c codeview -n "__fish_use_subcommand" -a "serve" -d "Start MCP server and Tailscale Funnel (foreground)"
+complete -c codeview -n "__fish_use_subcommand" -a "stdio" -d "Serve MCP tools over stdio"
 complete -c codeview -n "__fish_use_subcommand" -a "oauth" -d "OAuth status, revocation, and secret rotation"
 complete -c codeview -n "__fish_use_subcommand" -a "uninstall" -d "Remove CLI symlink and config"
 complete -c codeview -n "__fish_use_subcommand" -a "completion" -d "Print or install shell completion"

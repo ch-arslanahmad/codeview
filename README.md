@@ -93,6 +93,19 @@ Notes:
 - Human-readable output is default; `--json` emits a stable `{schema, command, status, data}` envelope.
 - Do not pass secrets as CLI args. Initial OAuth credentials are stored in a private file under the OS app-config directory.
 
+### Local clients and folder changes
+
+Run `codeview init <project-path>` first. For OpenCode 2, run these commands from the project where you want to use Codeview. The first adds an entry to the project's `opencode.json`.
+
+```sh
+opencode mcp add codeview -- codeview stdio
+opencode mcp list
+```
+
+A stdio process keeps its startup folder. Restart the local client after changing folders. Stdio needs no OAuth, HTTP listener or Funnel.
+
+The HTTP server checks the configured folder on each request. Existing grants follow folder changes. Revoke access with `codeview oauth revoke <client>` before switching if a client should lose access. Missing or invalid configuration pauses tool access until corrected.
+
 ## MCP tools (summary)
 
 | Tool | Purpose | Default/limit highlights |

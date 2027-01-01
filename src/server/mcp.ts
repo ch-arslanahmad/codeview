@@ -4,8 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import * as z from "zod/v4";
-import { loadConfig } from "../config.js";
-import { getConfig } from "../tools/config.js";
+import { loadConfig, type CodeviewConfig } from "../config.js";
 import { buildTree } from "../tools/tree.js";
 import { listDir, formatListDir } from "../tools/list-dir.js";
 import { findFiles, formatFindFiles } from "../tools/find-files.js";
@@ -41,19 +40,14 @@ function errorText(err: unknown): string {
   return String(err);
 }
 
-export function createCodeviewMcpServer(projectRoot: string): McpServer {
+export function createCodeviewMcpServer({ projectRoot, port }: CodeviewConfig): McpServer {
   const server = new McpServer({ name: "codeview", version: "0.0.0" });
   const projectName = path.basename(projectRoot);
-  const oauthMeta = {
-    securitySchemes: [{ type: "oauth2", scopes: ["codeview:read"] }],
-  };
-
   server.registerTool(
     "ping",
     {
       description: "Confirm the Codeview MCP server is responsive.",
       inputSchema: z.object({}),
-      _meta: oauthMeta,
     },
     async () => textResult("pong"),
   );
@@ -67,7 +61,6 @@ export function createCodeviewMcpServer(projectRoot: string): McpServer {
         depth: z.number().int().min(0).max(12).optional(),
         limit: z.number().int().min(1).max(1000).optional(),
       }),
-      _meta: oauthMeta,
     },
     async ({ path: inputPath, depth, limit }) => {
       try {
@@ -91,7 +84,6 @@ export function createCodeviewMcpServer(projectRoot: string): McpServer {
         depth: z.number().int().min(0).max(12).optional(),
         limit: z.number().int().min(1).max(1000).optional(),
       }),
-      _meta: oauthMeta,
     },
     async ({ path: inputPath, depth, limit }) => {
       try {
@@ -116,7 +108,6 @@ export function createCodeviewMcpServer(projectRoot: string): McpServer {
           .describe("Glob pattern matched against project-relative paths (and basenames)."),
         limit: z.number().int().min(1).max(1000).optional(),
       }),
-      _meta: oauthMeta,
     },
     async ({ pattern, limit }) => {
       try {
@@ -137,7 +128,6 @@ export function createCodeviewMcpServer(projectRoot: string): McpServer {
       inputSchema: z.object({
         path: z.string().describe("Project-relative file path."),
       }),
-      _meta: oauthMeta,
     },
     async ({ path: inputPath }) => {
       try {
@@ -164,7 +154,6 @@ export function createCodeviewMcpServer(projectRoot: string): McpServer {
           .optional()
           .describe("Return last N lines (mutually exclusive with start/end)."),
       }),
-      _meta: oauthMeta,
     },
     async ({ path: inputPath, start, end, tail }) => {
       try {
@@ -190,7 +179,6 @@ export function createCodeviewMcpServer(projectRoot: string): McpServer {
         context: z.number().int().min(0).max(5).optional().describe("Context lines (0-5)."),
         limit: z.number().int().min(1).max(1000).optional(),
       }),
-      _meta: oauthMeta,
     },
     async ({ query, glob, context, limit }) => {
       try {
@@ -219,7 +207,6 @@ export function createCodeviewMcpServer(projectRoot: string): McpServer {
           .describe("Case-insensitive language filter (TypeScript, TSX, Python)."),
         limit: z.number().int().min(1).max(1000).optional(),
       }),
-      _meta: oauthMeta,
     },
     async ({ name, kind, language, limit }) => {
       try {
@@ -262,16 +249,8 @@ export function createCodeviewMcpServer(projectRoot: string): McpServer {
     {
       description: `Return safe project configuration: project name (${projectName}) and server port. The machine's absolute path is not exposed.`,
       inputSchema: z.object({}),
-      _meta: oauthMeta,
     },
-    async () => {
-      try {
-        const config = getConfig();
-        return textResult(`projectName: ${config.projectName}\nport: ${config.port}`);
-      } catch (err) {
-        return textResult(errorText(err), true);
-      }
-    },
+    async () => textResult(`projectName: ${projectName}\nport: ${port}`),
   );
 
   return server;
@@ -282,7 +261,7 @@ export async function startStdioServer(): Promise<void> {
   if (!config) {
     throw new Error("No project folder configured. Run `codeview init <project-path>` first.");
   }
-  const server = createCodeviewMcpServer(config.projectRoot);
+  const server = createCodeviewMcpServer(config);
   await server.connect(new StdioServerTransport());
 }
 
@@ -411,14 +390,20 @@ export async function startServer(options: ServeOptions = {}): Promise<{
       return;
     }
 
-    const currentConfig = loadConfig();
+    let currentConfig;
+    try {
+      currentConfig = loadConfig();
+    } catch {
+      // A broken config must never fall back to the previous project.
+      currentConfig = null;
+    }
     if (!currentConfig) {
       res.statusCode = 503;
       res.setHeader("content-type", "application/json");
       res.end(JSON.stringify({ error: "No project folder is currently configured." }));
       return;
     }
-    const server = createCodeviewMcpServer(currentConfig.projectRoot);
+    const server = createCodeviewMcpServer(currentConfig);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined as unknown as () => string,
       enableJsonResponse: true,
@@ -498,11 +483,10 @@ export async function startServer(options: ServeOptions = {}): Promise<{
 
   const address = httpServer.address();
   const actualPort = typeof address === "object" && address ? address.port : port;
-  const url = `http://${host}:${actualPort}/mcp`;
   publicBaseUrl = `http://${host === "::1" ? "[::1]" : host}:${actualPort}`;
 
   return {
-    url,
+    url: `${publicBaseUrl}/mcp`,
     credentialsPath: authBootstrap.credentialsPath,
     projectRoot: config.projectRoot,
     setPublicUrl: (input) => {

@@ -19,6 +19,8 @@ function readState(): ServerState | null {
   try {
     const state = JSON.parse(fs.readFileSync(statePath(), "utf8")) as Partial<ServerState>;
     if (
+      typeof state.pid === "number" &&
+      state.pid > 0 &&
       Number.isInteger(state.pid) &&
       typeof state.localUrl === "string" &&
       typeof state.tunnelUrl === "string" &&
@@ -108,15 +110,19 @@ function getFunnelStatus(): FunnelStatus {
   };
 }
 
-function codeviewPort(state: ServerState | null): number {
-  if (state?.localUrl) {
-    const port = Number(new URL(state.localUrl).port);
-    if (Number.isInteger(port) && port > 0) return port;
+function codeviewPort(state: ServerState | null): number | null {
+  try {
+    if (state?.localUrl) {
+      const port = Number(new URL(state.localUrl).port);
+      if (Number.isInteger(port) && port > 0) return port;
+    }
+    return loadConfig()?.port ?? DEFAULT_PORT;
+  } catch {
+    return null;
   }
-  return loadConfig()?.port ?? DEFAULT_PORT;
 }
 
-function funnelTargetsPort(funnel: FunnelStatus, port: number): boolean {
+function funnelTargetsPort(funnel: FunnelStatus, port: number | null): boolean {
   if (!funnel.proxyTarget) return false;
   try {
     return Number(new URL(funnel.proxyTarget).port) === port;
@@ -176,10 +182,16 @@ export function getServerRuntimeStatus(): ServerRuntimeStatus {
 export async function startDetachedServer(
   options: { host?: string | undefined; port?: number | undefined } = {},
 ): Promise<ServerCommandResult> {
+  let config;
+  try {
+    config = loadConfig();
+  } catch {
+    return { ok: false, message: "Cannot read Codeview configuration. Check config.json." };
+  }
+  if (!config) return { ok: false, message: "Run codeview init before starting the server." };
   const existing = readState();
   if (existing && processIsRunning(existing.pid)) {
-    const configuredRoot = loadConfig()?.projectRoot;
-    if (configuredRoot && existing.projectRoot === configuredRoot) {
+    if (existing.projectRoot === config.projectRoot) {
       return {
         ok: true,
         alreadyRunning: true,
@@ -197,7 +209,7 @@ export async function startDetachedServer(
   }
   clearServerState();
 
-  const cleaned = stopCodeviewFunnel(options.port ?? codeviewPort(existing));
+  const cleaned = stopCodeviewFunnel(options.port ?? codeviewPort(existing) ?? config.port);
   if (cleaned && !cleaned.ok) {
     return { ok: false, message: `Cannot start cleanly: ${cleaned.detail}` };
   }
@@ -254,6 +266,13 @@ export async function startDetachedServer(
 
 export async function stopServer(): Promise<ServerCommandResult> {
   const state = readState();
+  const port = codeviewPort(state);
+  if (port === null) {
+    return {
+      ok: false,
+      message: "Cannot determine the Codeview port. Check server.json and config.json.",
+    };
+  }
   const hadServer = Boolean(state && processIsRunning(state.pid));
   const stoppedPid = hadServer && state ? state.pid : undefined;
 
@@ -282,7 +301,7 @@ export async function stopServer(): Promise<ServerCommandResult> {
   }
   clearServerState();
 
-  const cleaned = stopCodeviewFunnel(codeviewPort(state));
+  const cleaned = stopCodeviewFunnel(port);
   if (cleaned && !cleaned.ok) {
     return {
       ok: false,

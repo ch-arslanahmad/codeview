@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { getServerRuntimeStatus, stopServer, writeServerState } from "../src/commands/server.js";
+import {
+  clearServerState,
+  startDetachedServer,
+  getServerRuntimeStatus,
+  stopServer,
+  writeServerState,
+} from "../src/commands/server.js";
 
 const FAKE_TAILSCALE = `#!/bin/sh
 case "$*" in
@@ -126,6 +132,20 @@ test("server stop leaves an unrelated funnel alone", async () => {
     assert.equal(result.ok, false);
     assert.match(result.message, /not running/);
     assert.equal(fs.existsSync(h.funnelState), true);
+  } finally {
+    h.restore();
+  }
+});
+
+test("invalid configuration blocks detached startup and orphan cleanup without changing Funnel", async () => {
+  const h = setupHarness();
+  try {
+    clearServerState();
+    fs.writeFileSync(path.join(h.dir, "config", "config.json"), "{");
+    assert.equal((await startDetachedServer()).ok, false);
+    assert.equal((await stopServer()).ok, false);
+    assert.equal(getServerRuntimeStatus().tunnelOrphaned, true);
+    assert.ok(fs.existsSync(h.funnelState));
   } finally {
     h.restore();
   }

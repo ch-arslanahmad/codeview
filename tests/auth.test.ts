@@ -651,3 +651,43 @@ test("Gemini accepts Google-hosted callback IDs under the registered redirect pr
 });
 
 const OFFLINE_SCOPE_ONLY = "offline_access";
+
+test("authenticated HTTP requests follow project changes and recover from invalid config", async () => {
+  const ctx = await startIsolatedServer();
+  const next = tempDir("codeview-next-");
+  try {
+    const { accessToken } = await authorize(
+      new URL(ctx.server.url).origin,
+      ctx.server.url,
+      ctx.credentials,
+    );
+    const read = () =>
+      fetch(ctx.server.url, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "read_file", arguments: { path: "example.txt" } },
+        }),
+        signal: AbortSignal.timeout(3000),
+      });
+    fs.writeFileSync(path.join(ctx.projectRoot, "example.txt"), "original project");
+    fs.writeFileSync(path.join(next, "example.txt"), "next project");
+    assert.match(await (await read()).text(), /original project/);
+    fs.writeFileSync(path.join(ctx.configDir, "config.json"), "{");
+    const unavailable = await read();
+    assert.equal(unavailable.status, 503);
+    assert.ok(!(await unavailable.text()).includes(ctx.configDir));
+    saveConfig({ projectRoot: next, port: 1 });
+    assert.match(await (await read()).text(), /next project/);
+  } finally {
+    await ctx.cleanup();
+    fs.rmSync(next, { recursive: true, force: true });
+  }
+});
