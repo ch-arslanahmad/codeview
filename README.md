@@ -17,6 +17,7 @@ Let supported MCP clients explore one selected folder with small, bounded, read-
 
 - Run Codeview locally against one selected project root.
 - The MCP server exposes read-only tools over HTTP (`/mcp`).
+- `codeview stdio` exposes the same tools over stdio for local MCP clients such as OpenCode.
 - `codeview server start` can also start Tailscale Funnel for remote access.
 
 ```text
@@ -71,6 +72,7 @@ Implemented commands:
 
 ```sh
 codeview init [project-path] [--no-install]
+codeview stdio
 codeview doctor [--json]
 codeview status [--json]
 codeview server start [-d|--detach] [-p|--port <port>]

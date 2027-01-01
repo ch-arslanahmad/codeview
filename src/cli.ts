@@ -15,6 +15,7 @@ import {
   rotateOAuthClientSecret,
 } from "./auth/clients.js";
 import { ensureAuthBootstrap } from "./auth/bootstrap.js";
+import { startStdioServer } from "./server/mcp.js";
 
 type ParsedArgs = {
   command: string | undefined;
@@ -346,6 +347,7 @@ function printHelp(): void {
         ],
         ["server stop", "Stop the MCP server and Funnel."],
         ["serve [-d|--detach] [-p|--port PORT]", "Alias for server start."],
+        ["stdio", "Start the MCP server over stdio for local MCP clients."],
       ]),
       ...section("Utilities", [
         ["oauth status|list", "Show active OAuth connections."],
@@ -608,6 +610,16 @@ async function main(argv: string[]): Promise<number> {
     }
     process.stdout.write(getCompletionScript(shellArg));
     return 0;
+  }
+
+  if (command === "stdio") {
+    try {
+      await startStdioServer();
+      return 0;
+    } catch (error) {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      return 1;
+    }
   }
 
   if ((command === "server" || command === "serve") && positionals[0] === "stop") {

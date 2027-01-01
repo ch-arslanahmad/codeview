@@ -2,6 +2,7 @@ import http from "node:http";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import * as z from "zod/v4";
 import { loadConfig } from "../config.js";
 import { getConfig } from "../tools/config.js";
@@ -274,6 +275,15 @@ export function createCodeviewMcpServer(projectRoot: string): McpServer {
   );
 
   return server;
+}
+
+export async function startStdioServer(): Promise<void> {
+  const config = loadConfig();
+  if (!config) {
+    throw new Error("No project folder configured. Run `codeview init <project-path>` first.");
+  }
+  const server = createCodeviewMcpServer(config.projectRoot);
+  await server.connect(new StdioServerTransport());
 }
 
 async function sendChatGptToolAuthError(
